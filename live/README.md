@@ -24,8 +24,14 @@ El Torito イメージ・ハイブリッド ISO を作る。すべて root で�
 - `grub-mkimage` / `grub-mkstandalone`、`mkfs.vfat`、`mount`、`mksquashfs`
 - `pycdlib`(ISO 作成)、`xorriso`(ハイブリッド ISO)
 - `/var/tmp/desktop-live/root`(ステージ先)と `/var/tmp/desktop-live/iso`(出力)
+- eMMC へインストールする場合は MMC/SDHCI を組み込んだカーネルが必要
+  (`zignos-recipes` の `core/linux/x86_64-generic.config` に含まれる)
 
-`build-desktop-iso.sh` の `KVER` と `MKSQUASHFS` は環境に合わせて変更する。
+`build-desktop-iso.sh` の `KVER` は実行中のカーネル(`uname -r`)が既定で、
+環境変数で上書きできる。`MKSQUASHFS` はビルドホストのパスに合わせて
+`MKSQUASHFS=...` で指定する。ホストにインストールせず `zpkg build linux` の
+destroot を使う場合は `KVER` に加えて `VMLINUZ=<destroot>/boot/vmlinuz` と
+`MODDIR=<destroot>/lib/modules/<ver>` を指定する。
 
 ## ビルド
 

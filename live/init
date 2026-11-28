@@ -6,6 +6,11 @@
 
 export PATH=/bin:/sbin:/usr/bin:/usr/sbin
 
+# The initramfs ships only the squashfs/overlay modules; use the module
+# directory the builder copied so a kernel version bump does not need a
+# matching hard-coded path.
+KVER=$(ls /lib/modules 2>/dev/null | head -n1) || true
+
 mount -t proc proc /proc 2>/dev/null || true
 mount -t sysfs sysfs /sys 2>/dev/null || true
 mount -t devtmpfs devtmpfs /dev 2>/dev/null || mount -t tmpfs tmpfs /dev
@@ -13,15 +18,23 @@ mdev -s 2>/dev/null || true
 
 echo "ZIGNOS Live: loading squashfs/overlay modules"
 modprobe squashfs 2>/dev/null ||
-	insmod /lib/modules/7.3.5/kernel/fs/squashfs/squashfs.ko 2>/dev/null || true
+	insmod "/lib/modules/$KVER/kernel/fs/squashfs/squashfs.ko" 2>/dev/null || true
 modprobe overlay 2>/dev/null ||
-	insmod /lib/modules/7.3.5/kernel/fs/overlayfs/overlay.ko 2>/dev/null || true
+	insmod "/lib/modules/$KVER/kernel/fs/overlayfs/overlay.ko" 2>/dev/null || true
 
 iso=
 i=0
 while [ -z "$iso" ] && [ "$i" -lt 15 ]; do
-	for dev in /dev/sr0 /dev/sr1 /dev/sr2 /dev/sda /dev/sdb /dev/sdc \
-		/dev/vda /dev/vdb /dev/nvme0n1 /dev/nvme1n1; do
+	# Probe every whole disk the kernel exposes: SATA/USB (sd*), virtio
+	# (vd*), NVMe (nvme*n*) and eMMC/SD (mmcblk*). ISO images may also
+	# appear as sr* (CD/DVD) or as a plain disk when dd'ed to USB/SD.
+	for sysdev in /sys/block/*; do
+		[ -e "$sysdev" ] || continue
+		case "${sysdev##*/}" in
+			loop*|ram*|zram*|dm-*|md*|nbd*|mmcblk*boot*|mmcblk*rpmb)
+				continue ;;
+		esac
+		dev="/dev/${sysdev##*/}"
 		[ -b "$dev" ] || continue
 		if blkid "$dev" 2>/dev/null | grep -q 'LABEL="ZIGNOSLIVE"'; then
 			iso=$dev

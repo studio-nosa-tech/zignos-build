@@ -6,7 +6,7 @@ set -e
 ROOT=${ROOT:-/var/tmp/live-root}
 BUILD=${BUILD:-$(CDPATH= cd -- "$(dirname "$0")" && pwd)}
 OUT=${OUT:-/var/tmp/live-iso}
-KVER=${KVER:-7.3.5}
+KVER=${KVER:-$(uname -r)}
 MKSQUASHFS=${MKSQUASHFS:-/var/tmp/squashfs-tools-squashfs-tools-4.6.1/squashfs-tools/mksquashfs}
 
 log() { printf '\n== %s\n' "$*"; }

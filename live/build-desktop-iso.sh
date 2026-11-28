@@ -6,8 +6,14 @@ set -e
 ROOT=/var/tmp/desktop-live/root
 OUT=/var/tmp/desktop-live/iso
 BUILD=$(CDPATH= cd -- "$(dirname "$0")" && pwd)
-KVER=7.3.5
-MKSQUASHFS=/var/tmp/squashfs-tools-squashfs-tools-4.6.1/squashfs-tools/mksquashfs
+# The kernel whose vmlinuz/initramfs modules go into the ISO. Default to the
+# running kernel so a kernel upgrade does not leave a stale version pinned.
+# VMLINUZ/MODDIR allow using a freshly built kernel from a zpkg destroot
+# without installing it on the build host first.
+KVER=${KVER:-$(uname -r)}
+VMLINUZ=${VMLINUZ:-/boot/vmlinuz-$KVER}
+MODDIR=${MODDIR:-/lib/modules/$KVER}
+MKSQUASHFS=${MKSQUASHFS:-/var/tmp/squashfs-tools-squashfs-tools-4.6.1/squashfs-tools/mksquashfs}
 
 log() { printf '\n== %s\n' "$*"; }
 die() { echo "build-desktop-iso: $*" >&2; exit 1; }
@@ -15,7 +21,7 @@ die() { echo "build-desktop-iso: $*" >&2; exit 1; }
 [ "$(id -u)" = 0 ] || die "run as root"
 [ -x "$ROOT/usr/bin/plasmashell" ] || die "no Plasma in $ROOT"
 [ -x "$MKSQUASHFS" ] || die "missing mksquashfs"
-[ -f "/boot/vmlinuz-$KVER" ] || die "missing /boot/vmlinuz-$KVER"
+[ -f "$VMLINUZ" ] || die "missing $VMLINUZ"
 
 rm -rf "$OUT"
 mkdir -p "$OUT"/{boot,live,EFI/BOOT}
@@ -38,9 +44,9 @@ done
 for a in sh mount umount switch_root blkid mdev modprobe insmod sleep cat echo; do
 	[ -e "$IT/bin/$a" ] || ln -sf /bin/busybox "$IT/bin/$a"
 done
-cp "/lib/modules/$KVER/kernel/fs/squashfs/squashfs.ko" \
+cp "$MODDIR/kernel/fs/squashfs/squashfs.ko" \
 	"$IT/lib/modules/$KVER/kernel/fs/squashfs/"
-cp "/lib/modules/$KVER/kernel/fs/overlayfs/overlay.ko" \
+cp "$MODDIR/kernel/fs/overlayfs/overlay.ko" \
 	"$IT/lib/modules/$KVER/kernel/fs/overlayfs/"
 depmod -b "$IT" "$KVER" 2>/dev/null || true
 cp "$BUILD/init" "$IT/init"
@@ -68,7 +74,7 @@ cp "$BUILD/grub.cfg" "$OUT/boot/grub/grub.cfg"
 cp -a "$ROOT/usr/lib/grub/i386-pc/." "$OUT/boot/grub/i386-pc/"
 
 log "building the EFI boot image"
-cp "/boot/vmlinuz-$KVER" "$OUT/boot/vmlinuz"
+cp "$VMLINUZ" "$OUT/boot/vmlinuz"
 grub-mkstandalone -O x86_64-efi -o "$OUT/EFI/BOOT/BOOTX64.EFI" \
 	--modules="iso9660 search search_fs_file linux echo normal part_gpt part_msdos" \
 	--locales="" --themes="" "boot/grub/grub.cfg=$BUILD/grub.cfg"

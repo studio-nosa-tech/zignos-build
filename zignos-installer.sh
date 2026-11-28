@@ -7,10 +7,10 @@
 # /usr/sbin/zignos-install. Every byte on the chosen disk is destroyed.
 #
 # Usage:
-#   zignos-installer [--auto] [/dev/sdX]
+#   zignos-installer [--auto] [/dev/sdX|/dev/nvme0n1|/dev/mmcblk0]
 #
 # --auto skips the menus and uses ZIGNOS_* environment variables (used for
-# unattended testing); /dev/sdX is then required.
+# unattended testing); the target disk is then required.
 
 set -euo pipefail
 
@@ -150,10 +150,13 @@ while IFS= read -r d; do
 		size="$((bytes / 1048576)) MiB"
 	fi
 	model=$(cat "$d/device/model" 2>/dev/null | sed 's/^ *//;s/ *$//') || true
+	# eMMC/SD devices usually have no "model"; "name" carries the part name.
+	[ -n "$model" ] ||
+		model=$(cat "$d/device/name" 2>/dev/null | sed 's/^ *//;s/ *$//') || true
 	disk_menu+=("/dev/$name" "$size${model:+  $model}")
 done < <(for d in /sys/block/*; do
 	case "${d##*/}" in
-		loop*|ram*|zram*|sr*|dm-*|md*) continue ;;
+		loop*|ram*|zram*|sr*|dm-*|md*|nbd*|mmcblk*boot*|mmcblk*rpmb) continue ;;
 	esac
 	printf '%s\n' "$d"
 done)

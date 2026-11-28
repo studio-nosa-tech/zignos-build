@@ -4,7 +4,11 @@
 # ZIGNOS as root.
 #
 # Usage:
-#   zignos-install [--yes] /dev/sdX
+#   zignos-install [--yes] /dev/sdX|/dev/nvme0n1|/dev/mmcblk0
+#
+# The target may be SATA/USB (sd*), virtio (vd*), NVMe (nvme*n*) or
+# eMMC/SD (mmcblk*). The partition name separator ("p" for nvme/mmcblk)
+# is derived from the device name.
 #
 # The target disk is partitioned and every byte on it is destroyed. When
 # run from the desktop Live ISO the live-only bits (the "live" user, the
@@ -55,10 +59,20 @@ merge_dir() {
 
 main() {
 	[ "$(id -u)" = 0 ] || die "run as root"
-	[ -n "$DISK" ] || { echo "usage: zignos-install [--yes] /dev/sdX" >&2; exit 1; }
+	[ -n "$DISK" ] || { echo "usage: zignos-install [--yes] /dev/sdX|/dev/nvme0n1|/dev/mmcblk0" >&2; exit 1; }
 	[ -b "$DISK" ] || die "$DISK is not a block device"
+	# eMMC devices expose boot0/boot1/rpmb partitions next to the user
+	# area; only the whole disk (which is what /sys/block lists) may be
+	# partitioned. This also rejects passing a partition such as
+	# /dev/nvme0n1p1 by mistake.
+	case "$DISK" in
+		*mmcblk*boot[0-9]*|*mmcblk*rpmb)
+			die "$DISK is an eMMC boot/rpmb partition, not a whole disk" ;;
+	esac
+	[ -d "/sys/block/${DISK##*/}" ] ||
+		die "$DISK is not a whole disk (pass /dev/sdX, /dev/nvme0n1 or /dev/mmcblk0)"
 	case "$(findmnt -n -o SOURCE /)" in
-		"$DISK"|"$DISK"[0-9]*) die "refusing: $DISK is the running root disk" ;;
+		"$DISK"|"$DISK"[0-9]*|"$DISK"p[0-9]*) die "refusing: $DISK is the running root disk" ;;
 	esac
 	# On a Live ISO the running root is an overlay, so the check above does
 	# not see the boot medium. Refuse to install over the ISO/USB we booted.
