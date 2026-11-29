@@ -36,10 +36,10 @@ echo "$MID" > "$ROOT/var/lib/dbus/machine-id"
 
 cat > "$ROOT/etc/os-release" <<'EOF'
 NAME="ZIGNOS"
-PRETTY_NAME="ZIGNOS 2026.11.24 Live"
+PRETTY_NAME="ZIGNOS 2026.11.29 Live"
 ID=zignos
-VERSION_ID="2026.11.24"
-VERSION="2026.11.24 (live)"
+VERSION_ID="2026.11.29"
+VERSION="2026.11.29 (live)"
 VERSION_CODENAME=stable
 ANSI_COLOR="38;2;124;92;255"
 HOME_URL="https://studio-nosa-tech.github.io/"
@@ -49,17 +49,17 @@ VARIANT_ID=live
 EOF
 cat > "$ROOT/etc/zignos-release" <<'EOF'
 NAME="ZIGNOS"
-PRETTY_NAME="ZIGNOS 2026.11.24 Live"
+PRETTY_NAME="ZIGNOS 2026.11.29 Live"
 ID=zignos
 VARIANT_ID=live
 EOF
 cat > "$ROOT/etc/motd" <<'EOF'
-Welcome to ZIGNOS Live (2026.11.24)
+Welcome to ZIGNOS Live (2026.11.29)
 
 This is a live desktop environment. The system runs from a read-only
 squashfs image with a writable tmpfs overlay; changes are lost on reboot.
 
-  Install ZIGNOS   zignos-installer (or the application menu)
+  Install ZIGNOS   zignos-installer-gui (or the application menu)
   NetworkManager   network configuration (plasma-nm applet)
   doas             root commands without a password (wheel)
   zpkg             package manager
@@ -110,22 +110,44 @@ cat > "$ROOT/etc/doas.conf" <<'EOF'
 permit nopass :wheel
 EOF
 
-# TUI installer: install from the build directory so the live root does
-# not depend on the host's older /usr/sbin copy.
+# Installers: install from the build directory so the live root does not
+# depend on the host's older /usr/sbin copy. The GUI is the desktop icon;
+# the TUI stays in the application menu as a fallback.
 BUILD=$(CDPATH= cd -- "$(dirname "$0")" && pwd)
 install -m 0755 "$BUILD/zignos-install" "$ROOT/usr/sbin/zignos-install"
 install -m 0755 "$BUILD/zignos-installer" "$ROOT/usr/sbin/zignos-installer"
+install -m 0755 "$BUILD/zignos-gui-install" "$ROOT/usr/sbin/zignos-gui-install"
 install -Dm 0644 "$BUILD/zignos-installer.desktop" \
 	"$ROOT/usr/share/applications/zignos-installer.desktop"
+install -Dm 0644 "$BUILD/zignos-installer-gui.desktop" \
+	"$ROOT/usr/share/applications/zignos-installer-gui.desktop"
+GUI_BIN="$BUILD/gui/build/zignos-installer-gui"
+[ -x "$GUI_BIN" ] ||
+	die "GUI binary is missing; build it first: $BUILD/gui/build.sh"
+install -Dm 0755 "$GUI_BIN" "$ROOT/usr/bin/zignos-installer-gui"
+install -Dm 0644 "$BUILD/gui/fonts/OFL.txt" \
+	"$ROOT/usr/share/licenses/zignos-installer-gui/OFL.txt"
 mkdir -p "$ROOT/home/live/Desktop"
-install -m 0755 "$BUILD/zignos-installer.desktop" \
-	"$ROOT/home/live/Desktop/zignos-installer.desktop"
+# Older builds put the TUI launcher on the desktop; the GUI replaces it.
+rm -f "$ROOT/home/live/Desktop/zignos-installer.desktop"
+install -m 0755 "$BUILD/zignos-installer-gui.desktop" \
+	"$ROOT/home/live/Desktop/zignos-installer-gui.desktop"
 
 mkdir -p "$ROOT/home/live"
 cat > "$ROOT/home/live/.bashrc" <<'EOF'
 PS1='\[\e[1;35m\]live@zignos\[\e[0m\]:\w\$ '
 export EDITOR=vi
 EOF
+# The live account is passwordless and PAM has no nullok, so an accidental
+# Plasma lock would strand the user at the lock screen. Disable autolock and
+# give the live account a documented password for a manual unlock/logout.
+mkdir -p "$ROOT/home/live/.config"
+cat > "$ROOT/home/live/.config/kscreenlockerrc" <<'EOF'
+[Daemon]
+Autolock=false
+LockOnResume=false
+EOF
+printf 'live:live\n' | chroot "$ROOT" chpasswd
 chown -R 1000:1000 "$ROOT/home/live"
 
 mkdir -p "$ROOT/etc/sddm.conf.d"
@@ -134,6 +156,13 @@ cat > "$ROOT/etc/sddm.conf.d/20-live-autologin.conf" <<'EOF'
 User=live
 Session=plasma
 Relogin=false
+EOF
+# The old elarun theme can leave the installed SDDM greeter black on
+# VirtualBox (the Live autologin hides the greeter). Breeze is the current
+# Plasma theme and is what the installed system should show.
+cat > "$ROOT/etc/sddm.conf.d/30-theme.conf" <<'EOF'
+[Theme]
+Current=breeze
 EOF
 
 rm -f "$ROOT"/etc/runlevels/default/{plasmalogin,sshd,chronyd,console-vga,netmount}
@@ -158,6 +187,11 @@ ldconfig -r "$ROOT" 2>/dev/null || true
 
 rm -f "$ROOT/usr/bin/discord" "$ROOT/usr/share/applications/discord.desktop"
 rm -f "$ROOT/usr/bin/go"
+# The hybrid ISO needs a squashfs below the 4 GiB ISO9660 file limit.
+# Drop the optional browser and translations other than Japanese/English.
+rm -rf "$ROOT/opt/firefox"
+rm -f "$ROOT/usr/share/applications/firefox.desktop"
+find "$ROOT/usr/share/locale" -mindepth 1 -maxdepth 1 -type d 	! -name 'ja*' ! -name 'en*' -exec rm -rf {} + 2>/dev/null || true
 rm -rf "$ROOT/etc/NetworkManager/system-connections"
 mkdir -p "$ROOT/etc/NetworkManager/system-connections"
 chmod 700 "$ROOT/etc/NetworkManager/system-connections"

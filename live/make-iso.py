@@ -4,9 +4,40 @@ import os
 import sys
 
 import pycdlib
+from pycdlib import isohybrid
 
 TREE = os.environ.get("TREE", "/var/tmp/live-iso")
 OUT = sys.argv[1] if len(sys.argv) > 1 else "/var/tmp/zignos-live.iso"
+# A USB-bootable ISO needs an MBR (BIOS) and a GPT/ESP (UEFI) in addition to
+# El Torito. GRUB's boot_hybrid.img is the same MBR xorriso uses with
+# -isohybrid-mbr; pycdlib writes the MBR/GPT around the ISO.
+BOOT_HYBRID = os.environ.get(
+    "BOOT_HYBRID", "/usr/lib/grub/i386-pc/boot_hybrid.img"
+)
+HYBRID = os.environ.get("HYBRID", "0") == "1"
+
+
+def add_hybrid(iso):
+    if not HYBRID:
+        return
+    if not os.path.isfile(BOOT_HYBRID):
+        print("make-iso: %s not found; writing a CD-only ISO" % BOOT_HYBRID,
+              file=sys.stderr)
+        return
+    hybrid = isohybrid.IsoHybrid()
+    hybrid.new(
+        efi=True,          # GPT + ESP for UEFI USB boot
+        mac=False,
+        part_entry=1,
+        mbr_id=None,
+        part_offset=0,
+        geometry_sectors=32,
+        geometry_heads=64,
+        part_type=0,
+    )
+    with open(BOOT_HYBRID, "rb") as f:
+        hybrid.mbr = f.read(512)
+    iso.isohybrid_mbr = hybrid
 
 
 def add_i386_pc(iso):
@@ -38,6 +69,7 @@ def add_i386_pc(iso):
 def main():
     iso = pycdlib.PyCdlib()
     iso.new(interchange_level=3, joliet=3, rock_ridge="1.09", vol_ident="ZIGNOSLIVE")
+    add_hybrid(iso)
     iso.add_directory("/BOOT", rr_name="boot", joliet_path="/boot")
     iso.add_directory("/LIVE", rr_name="live", joliet_path="/live")
 

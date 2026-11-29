@@ -1,0 +1,71 @@
+import QtQuick
+import "Theme.js" as Theme
+
+Item {
+    id: root
+    property QtObject app
+
+    Column {
+        width: parent.width
+        spacing: 0
+
+        SummaryRow {
+            label: "インストール方法"
+            value: "オフライン（Live 環境をコピー）"
+        }
+        SummaryRow {
+            label: "インストール先"
+            value: root.app.disk + " · ディスク全体を消去"
+        }
+        SummaryRow {
+            label: "ファームウェア"
+            value: root.app.uefi ? "UEFI (GPT + ESP)" : "BIOS / legacy (MBR)"
+        }
+        SummaryRow {
+            label: "インストール内容"
+            value: "testing + KDE Plasma 6（Live 環境をコピー）"
+        }
+        SummaryRow {
+            label: "ホスト名"
+            value: root.app.hostname
+        }
+        SummaryRow {
+            label: "ユーザー"
+            value: root.app.username
+        }
+        SummaryRow {
+            label: "地域"
+            value: root.app.effectiveTimezone + " / " + root.app.locale
+                   + " / " + root.app.effectiveKeymap
+        }
+
+        Rectangle {
+            width: parent.width
+            height: 86
+            color: "#66161130"
+            border.width: 1
+            border.color: Theme.ln
+
+            Column {
+                anchors.fill: parent
+                anchors.margins: 12
+                spacing: 6
+
+                ZCheck {
+                    width: parent.width
+                    checked: root.app.wipeConfirmed
+                    text: root.app.disk + " の内容がすべて消去されることを理解しました。この操作は取り消せません。"
+                    onToggled: root.app.wipeConfirmed = !root.app.wipeConfirmed
+                }
+
+                Text {
+                    width: parent.width
+                    text: root.app.wipeConfirmed ? "" : "チェックするとインストールを開始できます。"
+                    color: Theme.mut
+                    font.family: Theme.sans
+                    font.pixelSize: 10
+                }
+            }
+        }
+    }
+}

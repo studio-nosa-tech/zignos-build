@@ -1,0 +1,224 @@
+#!/bin/sh
+# ZIGNOS GUI installer — privileged helper.
+#
+# The GUI runs as the unprivileged live user and starts this helper with
+#   doas -n /usr/sbin/zignos-gui-install --disk /dev/... --run <id>
+# The configuration is read from stdin as key=value lines (no shell eval).
+# The actual installation is still done by /usr/sbin/zignos-install; this
+# helper only validates the input, exports ZIGNOS_* and publishes progress
+# to /run/zignos-gui/status for the GUI.
+set -eu
+
+DISK=""
+RUN=""
+while [ "$#" -gt 0 ]; do
+	case "$1" in
+		--disk) DISK=${2:-}; shift 2 ;;
+		--run) RUN=${2:-}; shift 2 ;;
+		*) echo "usage: zignos-gui-install --disk DEV --run ID" >&2; exit 2 ;;
+	esac
+done
+
+die() { echo "zignos-gui-install: $*" >&2; exit 1; }
+
+[ "$(id -u)" = 0 ] || die "run as root"
+[ -n "$DISK" ] || die "missing --disk"
+[ -b "$DISK" ] || die "$DISK is not a block device"
+[ -d "/sys/block/${DISK##*/}" ] ||
+	die "$DISK is not a whole disk (pass /dev/sdX, /dev/nvme0n1 or /dev/mmcblk0)"
+case "$DISK" in
+	*mmcblk*boot[0-9]*|*mmcblk*rpmb)
+		die "$DISK is an eMMC boot/rpmb partition, not a whole disk" ;;
+esac
+case "$RUN" in
+	''|*[!A-Za-z0-9-]*) die "invalid run id" ;;
+esac
+
+# Never install over the running root or the Live medium.
+if command -v findmnt >/dev/null 2>&1; then
+	root_src=$(findmnt -n -o SOURCE / 2>/dev/null || true)
+	case "$root_src" in
+		"$DISK"|"$DISK"[0-9]*|"$DISK"p[0-9]*) die "$DISK is the running root disk" ;;
+	esac
+	live_src=$(findmnt -n -o SOURCE /run/iso 2>/dev/null | head -n1 || true)
+	if [ -n "$live_src" ]; then
+		live_disk=$(lsblk -no PKNAME "$live_src" 2>/dev/null | head -n1 || true)
+		if [ -n "$live_disk" ]; then
+			[ "$DISK" = "/dev/$live_disk" ] && die "$DISK is the live medium"
+		else
+			[ "$DISK" = "$live_src" ] && die "$DISK is the live medium"
+		fi
+	fi
+fi
+
+FIRMWARE=""
+HOSTNAME=""
+USERNAME=""
+PASSWORD=""
+LOCALE=""
+KEYMAP=""
+TIMEZONE=""
+
+while IFS='=' read -r key value; do
+	[ -n "$key" ] || continue
+	case "$key" in
+		run) RUN_CFG=$value ;;
+		firmware) FIRMWARE=$value ;;
+		hostname) HOSTNAME=$value ;;
+		user) USERNAME=$value ;;
+		password) PASSWORD=$value ;;
+		locale) LOCALE=$value ;;
+		keymap) KEYMAP=$value ;;
+		timezone) TIMEZONE=$value ;;
+		*) die "unknown configuration key: $key" ;;
+	esac
+done
+
+[ "${RUN_CFG:-}" = "$RUN" ] || die "run id mismatch"
+case "$FIRMWARE" in
+	uefi|bios|auto) ;;
+	*) die "invalid firmware: $FIRMWARE" ;;
+esac
+printf '%s' "$HOSTNAME" |
+	grep -Eq '^[A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?$' ||
+	die "invalid hostname"
+printf '%s' "$USERNAME" | grep -Eq '^[a-z0-9_-]{1,32}$' ||
+	die "invalid username"
+[ "$USERNAME" != root ] && [ "$USERNAME" != live ] ||
+	die "reserved username: $USERNAME"
+[ "${#PASSWORD}" -ge 8 ] || die "password must be at least 8 characters"
+case "$PASSWORD" in
+	*:*) die "password must not contain ':'" ;;
+esac
+[ -n "$LOCALE" ] || die "missing locale"
+[ -n "$KEYMAP" ] || die "missing keymap"
+printf '%s' "$KEYMAP" | grep -Eq '^[A-Za-z0-9_-]+$' || die "invalid keymap"
+[ -n "$TIMEZONE" ] || die "missing timezone"
+case "$TIMEZONE" in
+	*..*|/*|*[!A-Za-z0-9_+/-]*) die "invalid timezone: $TIMEZONE" ;;
+esac
+[ -e "/usr/share/zoneinfo/$TIMEZONE" ] || die "unknown timezone: $TIMEZONE"
+norm_locale=$(printf '%s' "$LOCALE" | tr '[:upper:]' '[:lower:]' | tr -d '-')
+locale -a 2>/dev/null | tr '[:upper:]' '[:lower:]' | tr -d '-' |
+	grep -qx "$norm_locale" || die "locale is not installed: $LOCALE"
+
+ENGINE=/usr/sbin/zignos-install
+[ -x "$ENGINE" ] || die "missing $ENGINE"
+
+export ZIGNOS_FIRMWARE="$FIRMWARE"
+export ZIGNOS_HOSTNAME="$HOSTNAME"
+export ZIGNOS_USER="$USERNAME"
+export ZIGNOS_PASSWORD="$PASSWORD"
+export ZIGNOS_LOCALE="$LOCALE"
+export ZIGNOS_KEYMAP="$KEYMAP"
+export ZIGNOS_TIMEZONE="$TIMEZONE"
+
+STATUS_DIR=/run/zignos-gui
+STATUS=$STATUS_DIR/status
+LOG=/var/log/zignos-install.log
+PHASE_FILE=/run/zignos-install.phase
+MNT_FILE=/run/zignos-install.mnt
+TOTAL_FILE=/run/zignos-install.total
+
+install -d -m 0755 "$STATUS_DIR"
+# One installation at a time. The lock lives on the Live tmpfs, so it
+# disappears on reboot even if a helper is killed hard.
+LOCK=$STATUS_DIR/install.lock
+mkdir "$LOCK" 2>/dev/null || die "another installation is already running"
+: > "$LOG"
+chmod 0644 "$LOG"
+rm -f "$PHASE_FILE" "$MNT_FILE" "$TOTAL_FILE"
+
+phase=disk
+percent=0
+copied=0
+total=0
+done=0
+error=""
+
+write_status() {
+	tmp="$STATUS.tmp.$$"
+	{
+		printf 'run=%s\n' "$RUN"
+		printf 'phase=%s\n' "$phase"
+		printf 'percent=%s\n' "$percent"
+		printf 'copied=%s\n' "$copied"
+		printf 'total=%s\n' "$total"
+		printf 'done=%s\n' "$done"
+		printf 'error=%s\n' "$error"
+	} > "$tmp" || return 0
+	chmod 0644 "$tmp"
+	mv "$tmp" "$STATUS"
+}
+
+ENGINE_PID=""
+cleanup() {
+	[ -n "$ENGINE_PID" ] && kill "$ENGINE_PID" 2>/dev/null || true
+	rmdir "$LOCK" 2>/dev/null || true
+}
+trap cleanup EXIT INT TERM
+
+write_status
+
+"$ENGINE" --yes "$DISK" </dev/null >>"$LOG" 2>&1 &
+ENGINE_PID=$!
+
+used0=""
+while kill -0 "$ENGINE_PID" 2>/dev/null; do
+	if [ -f "$PHASE_FILE" ]; then
+		raw=$(cat "$PHASE_FILE" 2>/dev/null || true)
+		case "$raw" in
+			disk|copy|configure|boot|grub|finish|done) phase=$raw ;;
+		esac
+	fi
+	mnt=$(cat "$MNT_FILE" 2>/dev/null || true)
+	total=$(cat "$TOTAL_FILE" 2>/dev/null || true)
+	case "$total" in ''|*[!0-9]*) total=0 ;; esac
+	if [ -n "$mnt" ] && [ "$total" -gt 0 ] && [ -d "$mnt" ]; then
+		used=$(df -B1 --output=used "$mnt" 2>/dev/null |
+			tail -n1 | tr -dc '0-9') || true
+		case "$used" in ''|*[!0-9]*) used="" ;; esac
+		if [ -n "$used" ]; then
+			[ -n "$used0" ] || used0=$used
+			copied=$((used - used0))
+			[ "$copied" -lt 0 ] && copied=0
+			[ "$copied" -gt "$total" ] && copied=$total
+		fi
+	fi
+	case "$phase" in
+		disk) percent=2 ;;
+		copy)
+			if [ "$total" -gt 0 ]; then
+				percent=$((8 + copied * 67 / total))
+			else
+				percent=8
+			fi
+			[ "$percent" -gt 75 ] && percent=75
+			;;
+		configure) percent=80 ;;
+		boot) percent=86 ;;
+		grub) percent=92 ;;
+		finish) percent=97 ;;
+		done) percent=100 ;;
+	esac
+	write_status
+	sleep 1
+done
+
+rc=0
+wait "$ENGINE_PID" || rc=$?
+ENGINE_PID=""
+if [ "$rc" -eq 0 ]; then
+	phase=done
+	percent=100
+	copied=$total
+	done=1
+	error=""
+else
+	phase=failed
+	percent=0
+	done=0
+	error="zignos-install exited with status $rc"
+fi
+write_status
+exit "$rc"

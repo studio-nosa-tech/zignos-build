@@ -16,11 +16,15 @@ El Torito イメージ・ハイブリッド ISO を作る。すべて root で�
 | `init` | initramfs の `/init`。`LABEL="ZIGNOSLIVE"` を探して squashfs を overlay でマウント |
 | `grub.cfg` | BIOS / UEFI 共通の GRUB メニュー |
 | `zignos-install` / `zignos-installer` | Live root に導入するインストーラー。リポジトリ直下の `zignos-install.sh` / `zignos-installer.sh` と同期する |
-| `zignos-installer.desktop` | Live セッションの「Install ZIGNOS」ランチャー |
+| `zignos-gui-install` | GUI から `doas` で呼ばれる root ヘルパー(設定検証・進捗公開) |
+| `zignos-installer-gui.desktop` | Live セッションのデスクトップ/メニュー用 GUI ランチャー |
+| `zignos-installer.desktop` | アプリケーションメニュー用の TUI ランチャー(フォールバック) |
+| `gui/` | Qt 6 / QML の GUI インストーラ。`gui/build.sh` でビルドする |
 
 ## 前提
 
 - ZIGNOS の testing デスクトップ(Plasma / GRUB / zpkg が入っていること)
+- Qt 6 の開発ファイル(`Core` / `Gui` / `Qml` / `Quick` / `QuickControls2`)、CMake、Ninja
 - `grub-mkimage` / `grub-mkstandalone`、`mkfs.vfat`、`mount`、`mksquashfs`
 - `pycdlib`(ISO 作成)、`xorriso`(ハイブリッド ISO)
 - `/var/tmp/desktop-live/root`(ステージ先)と `/var/tmp/desktop-live/iso`(出力)
@@ -36,15 +40,27 @@ destroot を使う場合は `KVER` に加えて `VMLINUZ=<destroot>/boot/vmlinuz
 ## ビルド
 
 ```sh
+# 0. GUI インストーラをビルド(ホストの Qt 6 を使う)
+./gui/build.sh
 # 1. 実行中のデスクトップをステージ
 sudo ./stage-desktop.sh
-# 2. ホスト固有の情報を除去
+# 2. ホスト固有の情報を除去 + GUI / TUI を導入
 sudo ./sanitize-desktop.sh
 # 3. squashfs / initramfs / EFI / ISO ツリー
 sudo ./build-desktop-iso.sh
-# 4. ISO9660 + El Torito
+# 4. ISO9660 + El Torito(CD/DVD 用)
 TREE=/var/tmp/desktop-live/iso python3 make-iso.py /var/tmp/zignos-live.iso
+# 5. USB 起動用ハイブリッド ISO(MBR/GPT/ESP)。rootfs は 4 GiB 未満必須
+grub-mkrescue --volid=ZIGNOSLIVE -o /var/tmp/zignos-live-usb.iso \
+  /var/tmp/desktop-live/iso
 ```
+
+`sanitize-desktop.sh` は `gui/build/zignos-installer-gui` が無いと停止する。
+GUI はデスクトップのアイコンとアプリケーションメニューに、TUI はメニューの
+フォールバックとして入る。GUI は `live` ユーザーで動き、インストール開始時だけ
+`doas -n /usr/sbin/zignos-gui-install` を使う。USB ハイブリッド ISO のため、
+sanitize は任意の Firefox と日本語/英語以外の翻訳を削除し、rootfs を 4 GiB
+未満に保つ。オンラインインストールは Phase B で、GUI では「準備中」表示。
 
 ### 環境変数
 

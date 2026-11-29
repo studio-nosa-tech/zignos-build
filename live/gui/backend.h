@@ -1,0 +1,140 @@
+#pragma once
+
+#include <QElapsedTimer>
+#include <QObject>
+#include <QProcess>
+#include <QTimer>
+#include <QVariantList>
+#include <QVariantMap>
+
+// Backend for the ZIGNOS GUI installer.  The GUI runs as the unprivileged
+// live user; installing is delegated to /usr/sbin/zignos-gui-install via
+// doas.  The helper publishes /run/zignos-gui/status (0644), which this
+// class polls and exposes to QML.
+class Backend : public QObject
+{
+    Q_OBJECT
+
+    Q_PROPERTY(QVariantList disks READ disks CONSTANT)
+    Q_PROPERTY(QVariantList timezones READ timezones CONSTANT)
+    Q_PROPERTY(QVariantList locales READ locales CONSTANT)
+    Q_PROPERTY(QVariantList keymaps READ keymaps CONSTANT)
+    Q_PROPERTY(bool uefi READ uefi CONSTANT)
+    Q_PROPERTY(bool grubUefi READ grubUefi CONSTANT)
+    Q_PROPERTY(bool grubBios READ grubBios CONSTANT)
+    Q_PROPERTY(QString ramText READ ramText CONSTANT)
+    Q_PROPERTY(bool networkUp READ networkUp CONSTANT)
+    Q_PROPERTY(QString defaultLocale READ defaultLocale CONSTANT)
+    Q_PROPERTY(QString releaseName READ releaseName CONSTANT)
+    Q_PROPERTY(QString versionId READ versionId CONSTANT)
+    Q_PROPERTY(bool windowed READ windowed CONSTANT)
+    Q_PROPERTY(int windowWidth READ windowWidth CONSTANT)
+    Q_PROPERTY(int windowHeight READ windowHeight CONSTANT)
+    Q_PROPERTY(int initialStep READ initialStep CONSTANT)
+    Q_PROPERTY(bool demo READ demo CONSTANT)
+
+    Q_PROPERTY(QString phase READ phase NOTIFY statusChanged)
+    Q_PROPERTY(int percent READ percent NOTIFY statusChanged)
+    Q_PROPERTY(qint64 copiedBytes READ copiedBytes NOTIFY statusChanged)
+    Q_PROPERTY(qint64 totalBytes READ totalBytes NOTIFY statusChanged)
+    Q_PROPERTY(QString phaseMessage READ phaseMessage NOTIFY statusChanged)
+    Q_PROPERTY(QString logText READ logText NOTIFY statusChanged)
+    Q_PROPERTY(int elapsed READ elapsed NOTIFY statusChanged)
+    Q_PROPERTY(bool running READ running NOTIFY statusChanged)
+    Q_PROPERTY(bool done READ done NOTIFY statusChanged)
+    Q_PROPERTY(bool failed READ failed NOTIFY statusChanged)
+    Q_PROPERTY(QString errorText READ errorText NOTIFY statusChanged)
+
+public:
+    explicit Backend(bool windowed, int windowWidth, int windowHeight,
+                     int initialStep, bool demo, QObject *parent = nullptr);
+
+    QVariantList disks() const { return m_disks; }
+    QVariantList timezones() const { return m_timezones; }
+    QVariantList locales() const { return m_locales; }
+    QVariantList keymaps() const { return m_keymaps; }
+    bool uefi() const { return m_uefi; }
+    bool grubUefi() const { return m_grubUefi; }
+    bool grubBios() const { return m_grubBios; }
+    QString ramText() const { return m_ramText; }
+    bool networkUp() const { return m_networkUp; }
+    QString defaultLocale() const { return m_defaultLocale; }
+    QString releaseName() const { return m_releaseName; }
+    QString versionId() const { return m_versionId; }
+    bool windowed() const { return m_windowed; }
+    int windowWidth() const { return m_windowWidth; }
+    int windowHeight() const { return m_windowHeight; }
+    int initialStep() const { return m_initialStep; }
+    bool demo() const { return m_demo; }
+
+    QString phase() const { return m_phase; }
+    int percent() const { return m_percent; }
+    qint64 copiedBytes() const { return m_copiedBytes; }
+    qint64 totalBytes() const { return m_totalBytes; }
+    QString phaseMessage() const { return m_phaseMessage; }
+    QString logText() const { return m_logText; }
+    int elapsed() const;
+    bool running() const { return m_running; }
+    bool done() const { return m_done; }
+    bool failed() const { return m_failed; }
+    QString errorText() const { return m_errorText; }
+
+    Q_INVOKABLE void startInstall(const QVariantMap &config);
+    Q_INVOKABLE void reboot();
+    Q_INVOKABLE void quitApplication();
+
+signals:
+    void statusChanged();
+    void installFinished(bool ok);
+
+private:
+    void enumerateDisks();
+    void readRelease();
+    void readSystemInfo();
+    void buildMenus();
+    QString liveDisk() const;
+    void pollStatus();
+    void readLog();
+    void fail(const QString &message);
+    void startDemo();
+    void demoStep();
+    void publish();
+
+    QVariantList m_disks;
+    QVariantList m_timezones;
+    QVariantList m_locales;
+    QVariantList m_keymaps;
+    bool m_uefi = false;
+    bool m_grubUefi = false;
+    bool m_grubBios = false;
+    QString m_ramText;
+    bool m_networkUp = false;
+    QString m_defaultLocale = QStringLiteral("en_US.UTF-8");
+    QString m_releaseName;
+    QString m_versionId;
+    bool m_windowed = false;
+    int m_windowWidth = 1100;
+    int m_windowHeight = 760;
+    int m_initialStep = 0;
+    bool m_demo = false;
+
+    QString m_phase = QStringLiteral("idle");
+    int m_percent = 0;
+    qint64 m_copiedBytes = 0;
+    qint64 m_totalBytes = 0;
+    QString m_phaseMessage;
+    QString m_logText;
+    bool m_running = false;
+    bool m_done = false;
+    bool m_failed = false;
+    QString m_errorText;
+
+    QProcess *m_proc = nullptr;
+    QTimer m_pollTimer;
+    QTimer m_demoTimer;
+    QElapsedTimer m_elapsed;
+    QString m_runId;
+    int m_demoTick = 0;
+    bool m_demoStarted = false;
+    qint64 m_initialUsed = -1;
+};

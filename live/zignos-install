@@ -41,6 +41,8 @@ DISK="${1:-}"
 
 log() { printf '\n== %s\n' "$*"; }
 die() { echo "zignos-install: $*" >&2; exit 1; }
+# Progress marker for the GUI helper (/run/zignos-gui/status).
+phase() { printf '%s\n' "$1" > /run/zignos-install.phase; }
 
 # merge_dir <src> <dst>: copy entries that are missing from dst (usr
 # wins on duplicates; this also avoids cp's "same file" error on identical
@@ -123,6 +125,8 @@ main() {
 			die "grub has no i386-pc platform (zpkg use --package grub bios && zpkg install -f grub)"
 	fi
 
+	rm -f /run/zignos-install.phase
+	phase disk
 	log "Installing ZIGNOS onto $DISK — ALL DATA ON IT WILL BE DESTROYED"
 	if [ "$YES" != 1 ]; then
 		read -r -p "Type YES to continue: " answer
@@ -180,6 +184,7 @@ SFDISK
 		mount "$esp" "$mnt/boot/efi"
 	fi
 
+	phase copy
 	log "copying the running system"
 	# Progress files for the TUI gauge: the target mount point and an
 	# estimate of the number of bytes to copy. The estimate uses the same
@@ -236,6 +241,7 @@ SFDISK
 	# the first tar's stdout is the archive itself.
 	tar -C / "${excludes[@]}" -cf - . | tar -C "$mnt" -xvf -
 
+	phase configure
 	log "fixing the usr-merge layout and mount points"
 	mkdir -pv "$mnt"/usr/{bin,lib,sbin} "$mnt"/{dev,proc,sys,run,tmp} "$mnt/var/tmp" "$mnt/var/lib/seedrng"
 	for s in bin lib sbin; do
@@ -313,8 +319,12 @@ SFDISK
 		rm -f "$mnt/etc/passwd-" "$mnt/etc/shadow-" "$mnt/etc/group-" \
 			"$mnt/etc/gshadow-"
 		rm -f "$mnt/etc/sddm.conf.d/20-live-autologin.conf"
-		rm -f "$mnt/usr/sbin/zignos-installer" \
+		rm -f "$mnt/usr/bin/zignos-installer-gui" \
+			"$mnt/usr/sbin/zignos-gui-install" \
+			"$mnt/usr/share/applications/zignos-installer-gui.desktop" \
+			"$mnt/usr/sbin/zignos-installer" \
 			"$mnt/usr/share/applications/zignos-installer.desktop"
+		rm -rf "$mnt/usr/share/licenses/zignos-installer-gui"
 		rm -f "$mnt/var/spool/mail/live" "$mnt/var/mail/live"
 		# The live medium logs root in without a password on the serial
 		# console; the installed system uses a normal login instead.
@@ -329,6 +339,14 @@ SFDISK
 				ln -sfn "/etc/init.d/$s" "$mnt/etc/runlevels/boot/$s"
 			fi
 		done
+		# The Live image uses SDDM with autologin. An installed system uses
+		# the native Plasma Login Manager (the build host's login manager);
+		# the SDDM Wayland greeter is not reliable on VirtualBox.
+		if [ -x "$mnt/etc/init.d/plasmalogin" ]; then
+			rm -f "$mnt/etc/runlevels/default/sddm"
+			ln -sfn /etc/init.d/plasmalogin \
+				"$mnt/etc/runlevels/default/plasmalogin"
+		fi
 		printf 'permit persist :wheel\n' > "$mnt/etc/doas.conf"
 		# Empty root password (live default) must not survive the install:
 		# root is locked and administration goes through doas/wheel.
@@ -494,6 +512,7 @@ EOF
 	printf 'proc /proc proc defaults 0 0\n' >> "$mnt/etc/fstab"
 	printf 'sysfs /sys sysfs defaults 0 0\n' >> "$mnt/etc/fstab"
 
+	phase boot
 	log "copying the kernel and initramfs into the target /boot"
 	mkdir -pv "$mnt/boot"
 	cp -a /boot/vmlinuz* "$mnt/boot/" 2>/dev/null || true
@@ -519,6 +538,7 @@ GRUBCFG
 	mkdir -pv "$mnt/boot/grub"
 	cp "$grubcfg" "$mnt/boot/grub/grub.cfg"
 
+	phase grub
 	log "installing GRUB ($([ "$UEFI" = 1 ] && echo UEFI || echo BIOS))"
 	mkdir -pv "$mnt"/{dev,proc,sys}
 	mount --bind /dev "$mnt/dev"
@@ -552,6 +572,7 @@ GRUBCFG
 	umount "$mnt/dev" "$mnt/proc" "$mnt/sys" 2>/dev/null || true
 	rm -f "$grubcfg"
 
+	phase finish
 	log "recreating runtime mount points in the image"
 	umount "$mnt/dev" "$mnt/proc" "$mnt/sys" 2>/dev/null || true
 	mkdir -pv "$mnt"/{dev,proc,sys,run,tmp} "$mnt/var/tmp" "$mnt/var/lib/seedrng"
@@ -565,6 +586,7 @@ GRUBCFG
 	umount "$mnt"
 	rmdir "$mnt" 2>/dev/null || true
 
+	phase done
 	rm -f /run/zignos-install.mnt /run/zignos-install.total
 	log "done — ZIGNOS-INSTALL-COMPLETE"
 	echo "Boot from $DISK and log in as $user."

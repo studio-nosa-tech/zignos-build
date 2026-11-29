@@ -1,9 +1,9 @@
 [Desktop Entry]
 Type=Application
-Name=Install ZIGNOS
-Name[ja]=ZIGNOS をインストール
-Comment=Install ZIGNOS on this computer
-Comment[ja]=このコンピューターに ZIGNOS をインストールします
+Name=Install ZIGNOS (TUI)
+Name[ja]=ZIGNOS をインストール (TUI)
+Comment=Install ZIGNOS with the terminal installer
+Comment[ja]=TUI インストーラで ZIGNOS をインストールします
 Exec=konsole -e doas /usr/sbin/zignos-installer
 Icon=drive-harddisk
 Terminal=false

@@ -1,0 +1,138 @@
+import QtQuick
+import "Theme.js" as Theme
+
+Item {
+    id: root
+    property QtObject app
+
+    Column {
+        width: parent.width
+        spacing: 0
+
+        Item {
+            width: parent.width
+            height: 130
+
+            ZOrbit {
+                anchors.centerIn: parent
+                width: 250
+                height: 130
+                ringOpacity: 0.9
+            }
+            ZLogo {
+                anchors.centerIn: parent
+                markSize: 130
+                wordmark: true
+            }
+        }
+
+        Text {
+            width: parent.width
+            topPadding: 2
+            text: "Beyond the Limits."
+            color: Theme.p2
+            font.family: Theme.brand
+            font.pixelSize: 15
+            font.letterSpacing: 3
+            horizontalAlignment: Text.AlignHCenter
+        }
+
+        Text {
+            width: parent.width
+            topPadding: 6
+            text: "ゼロからビルドする、ソースベースの Linux。\n必要なものは、自分で選んで入れる。"
+            color: Theme.mut
+            font.family: Theme.sans
+            font.pixelSize: 12
+            lineHeight: 1.5
+            horizontalAlignment: Text.AlignHCenter
+        }
+
+        Text {
+            topPadding: 12
+            bottomPadding: 6
+            text: "インストール方法"
+            color: Theme.mut
+            font.family: Theme.sans
+            font.pixelSize: 12
+            font.letterSpacing: 1.5
+        }
+
+        Row {
+            width: parent.width
+            spacing: 10
+
+            ZCard {
+                width: (parent.width - 10) / 2
+                height: 58
+                title: "オフライン"
+                subtitle: "すぐに終わる · Testing + KDE Plasma をコピー"
+                selected: root.app.mode === "offline"
+                onClicked: root.app.mode = "offline"
+            }
+            ZCard {
+                width: (parent.width - 10) / 2
+                height: 58
+                title: "オンライン"
+                subtitle: "時間がかかる · ソフトウェアを選択できる"
+                tag: "準備中"
+                locked: true
+                selected: false
+            }
+        }
+
+        Text {
+            width: parent.width
+            topPadding: 4
+            text: "Live メディアの Testing + KDE Plasma 環境をそのままディスクへコピーします。"
+                  + "ビルドなしで短時間で終わります。追加ソフトは再起動後に zpkg で入れられます。オンラインインストールは現在準備中です。"
+            color: Theme.mut
+            font.family: Theme.sans
+            font.pixelSize: 10
+            lineHeight: 1.5
+            wrapMode: Text.WordWrap
+        }
+
+        Text {
+            topPadding: 12
+            bottomPadding: 6
+            text: "このシステム"
+            color: Theme.mut
+            font.family: Theme.sans
+            font.pixelSize: 12
+            font.letterSpacing: 1.5
+        }
+
+        Flow {
+            width: parent.width
+            spacing: 8
+
+            ZChip {
+                text: (backend.uefi ? "\u2713 UEFI" : "\u2713 BIOS")
+                interactive: false
+            }
+            ZChip {
+                text: backend.ramText.length > 0 ? "\u2713 RAM " + backend.ramText : "\u2713 RAM"
+                interactive: false
+            }
+            ZChip {
+                text: backend.disks.length > 0 ? "\u2713 " + backend.disks.length + " 台のディスク"
+                                               : "\u2713 ディスク"
+                interactive: false
+            }
+            ZChip {
+                text: backend.networkUp ? "\u2713 ネットワーク" : "\u2713 オフライン"
+                interactive: false
+            }
+        }
+
+        Text {
+            width: parent.width
+            topPadding: 6
+            text: "要件: UEFI / RAM 8 GB / 空き 120 GB / ネットワーク。"
+            color: Theme.mut
+            font.family: Theme.sans
+            font.pixelSize: 10
+        }
+    }
+}
