@@ -146,3 +146,9 @@ sudo OUT=/var/tmp/zignos-stage3-20261119-r12-x86_64.tar.xz ./make-stage3.sh
 
 `qemu-test.sh` は `/var/tmp/zignos-boot-tests.json` に BIOS / UEFI の結果を
 書く。結果ファイルが無い場合、manifest の `boot` は全項目 `not-tested` になる。
+
+## コミュニティ
+
+質問は [Discord](https://discord.gg/YSVZM5jH75) または
+[ZIGNOS フォーラム](https://github.com/studio-nosa-tech/zignos/discussions)、
+ビルドの不具合は [Issue](https://github.com/studio-nosa-tech/zignos-build/issues) へ。
