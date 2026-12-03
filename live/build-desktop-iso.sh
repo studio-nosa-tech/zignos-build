@@ -14,6 +14,10 @@ KVER=${KVER:-$(uname -r)}
 VMLINUZ=${VMLINUZ:-/boot/vmlinuz-$KVER}
 MODDIR=${MODDIR:-/lib/modules/$KVER}
 MKSQUASHFS=${MKSQUASHFS:-/var/tmp/squashfs-tools-squashfs-tools-4.6.1/squashfs-tools/mksquashfs}
+# linux-firmware destroot used for the separate WiFi firmware squashfs.
+# Build it with `zpkg build linux-firmware` and point this at the destroot.
+FIRMWARE_ROOT=${FIRMWARE_ROOT:-/var/tmp/linux-firmware-root}
+WITH_WIFI=${WITH_WIFI:-1}
 
 log() { printf '\n== %s\n' "$*"; }
 die() { echo "build-desktop-iso: $*" >&2; exit 1; }
@@ -57,6 +61,19 @@ chmod 755 "$IT/init"
 log "building the desktop squashfs (gzip)"
 "$MKSQUASHFS" "$ROOT" "$OUT/live/rootfs.squashfs" \
 	-noappend -comp gzip -b 1M -no-progress
+rootsize=$(stat -c %s "$OUT/live/rootfs.squashfs")
+if [ "$rootsize" -ge 4294967296 ]; then
+	die "rootfs.squashfs is $rootsize bytes; the ISO9660 per-file limit is 4 GiB"
+fi
+
+if [ "$WITH_WIFI" = 1 ]; then
+	log "building the WiFi firmware squashfs"
+	[ -d "$FIRMWARE_ROOT/usr/lib/firmware" ] ||
+		die "missing $FIRMWARE_ROOT/usr/lib/firmware; build linux-firmware and set FIRMWARE_ROOT (or WITH_WIFI=0)"
+	"$MKSQUASHFS" "$FIRMWARE_ROOT/usr/lib/firmware" \
+		"$OUT/live/firmware.squashfs" \
+		-noappend -comp gzip -b 1M -no-progress
+fi
 
 # BIOS El Torito: GRUB's eltorito.img finds /boot/grub on the ISO, so the
 # whole i386-pc module tree and the config must be present.

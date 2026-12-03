@@ -4,9 +4,8 @@
 # The GUI runs as the unprivileged live user and starts this helper with
 #   doas -n /usr/sbin/zignos-gui-install --disk /dev/... --run <id>
 # The configuration is read from stdin as key=value lines (no shell eval).
-# The actual installation is still done by /usr/sbin/zignos-install; this
-# helper only validates the input, exports ZIGNOS_* and publishes progress
-# to /run/zignos-gui/status for the GUI.
+# mode=online selects the stage3 download + source-build path; the helper
+# maps the software checkboxes to ZIGNOS_PACKAGES and exports ZIGNOS_*.
 set -eu
 
 DISK=""
@@ -51,6 +50,7 @@ if command -v findmnt >/dev/null 2>&1; then
 	fi
 fi
 
+MODE=offline
 FIRMWARE=""
 HOSTNAME=""
 USERNAME=""
@@ -58,11 +58,20 @@ PASSWORD=""
 LOCALE=""
 KEYMAP=""
 TIMEZONE=""
+PLASMA=0
+KDE_APPS=0
+TESSA=0
+FLATPAK=0
+SSH=0
+NETWORK=1
+JAPANESE=0
+VIDEO_CARDS=""
 
 while IFS='=' read -r key value; do
 	[ -n "$key" ] || continue
 	case "$key" in
 		run) RUN_CFG=$value ;;
+		mode) MODE=$value ;;
 		firmware) FIRMWARE=$value ;;
 		hostname) HOSTNAME=$value ;;
 		user) USERNAME=$value ;;
@@ -70,15 +79,40 @@ while IFS='=' read -r key value; do
 		locale) LOCALE=$value ;;
 		keymap) KEYMAP=$value ;;
 		timezone) TIMEZONE=$value ;;
+		plasma) PLASMA=$value ;;
+		kde_apps) KDE_APPS=$value ;;
+		tessa) TESSA=$value ;;
+		flatpak) FLATPAK=$value ;;
+		ssh) SSH=$value ;;
+		network) NETWORK=$value ;;
+		japanese) JAPANESE=$value ;;
+		video_cards) VIDEO_CARDS=$value ;;
 		*) die "unknown configuration key: $key" ;;
 	esac
 done
 
 [ "${RUN_CFG:-}" = "$RUN" ] || die "run id mismatch"
+case "$MODE" in
+	offline|online) ;;
+	*) die "invalid mode: $MODE" ;;
+esac
 case "$FIRMWARE" in
 	uefi|bios|auto) ;;
 	*) die "invalid firmware: $FIRMWARE" ;;
 esac
+for flag in "$PLASMA" "$KDE_APPS" "$TESSA" "$FLATPAK" "$SSH" "$NETWORK" "$JAPANESE"; do
+	case "$flag" in
+		0|1) ;;
+		*) die "software flags must be 0 or 1" ;;
+	esac
+done
+[ "$KDE_APPS" = 0 ] || [ "$PLASMA" = 1 ] ||
+	die "KDE applications require KDE Plasma"
+[ "$FLATPAK" = 0 ] || [ "$PLASMA" = 1 ] || [ "$TESSA" = 1 ] ||
+	die "Flatpak requires KDE Plasma or Tessa"
+if [ "$MODE" = online ] && [ "$JAPANESE" = 1 ] && [ "$PLASMA" = 0 ]; then
+	die "Japanese input requires KDE Plasma"
+fi
 printf '%s' "$HOSTNAME" |
 	grep -Eq '^[A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?$' ||
 	die "invalid hostname"
@@ -105,6 +139,96 @@ locale -a 2>/dev/null | tr '[:upper:]' '[:lower:]' | tr -d '-' |
 ENGINE=/usr/sbin/zignos-install
 [ -x "$ENGINE" ] || die "missing $ENGINE"
 
+PACKAGES=""
+add_pkg() {
+	case " $PACKAGES " in
+		*" $1 "*) ;;
+		*) PACKAGES="$PACKAGES $1" ;;
+	esac
+}
+MIN_GIB=20
+DESKTOP=0
+
+if [ "$MODE" = online ]; then
+	[ -f /etc/zignos-online.conf ] ||
+		die "online installation is not configured on this ISO"
+	# shellcheck disable=SC1091
+	. /etc/zignos-online.conf
+	[ -n "${STAGE3_URL:-}" ] || die "online metadata has no STAGE3_URL"
+	[ -n "${STAGE3_SHA256:-}" ] || die "online metadata has no STAGE3_SHA256"
+	command -v curl >/dev/null 2>&1 || die "curl is required for online install"
+	if command -v chronyd >/dev/null 2>&1 && command -v timeout >/dev/null 2>&1; then
+		timeout 20 chronyd -q >/dev/null 2>&1 || true
+	fi
+	curl -fsIL --max-time 15 "$STAGE3_URL" >/dev/null 2>&1 ||
+		die "cannot reach the stage3 download (connect to the network first)"
+
+	PACKAGES="linux grub doas"
+	[ "$NETWORK" = 1 ] && add_pkg networkmanager-wifi
+	if [ "$PLASMA" = 1 ]; then
+		add_pkg plasma-meta
+		DESKTOP=1
+		MIN_GIB=40
+	fi
+	[ "$KDE_APPS" = 1 ] && add_pkg kde-applications
+	if [ "$TESSA" = 1 ]; then
+		add_pkg tessa
+		add_pkg xwayland-satellite
+		add_pkg xdg-desktop-portal
+		add_pkg xdg-desktop-portal-wlr
+		DESKTOP=1
+	fi
+	if [ "$FLATPAK" = 1 ]; then
+		add_pkg flatpak
+		add_pkg xdg-desktop-portal
+		if [ "$PLASMA" = 1 ]; then
+			add_pkg xdg-desktop-portal-kde
+		else
+			add_pkg xdg-desktop-portal-wlr
+		fi
+	fi
+	[ "$SSH" = 1 ] && add_pkg openssh
+	if [ "$JAPANESE" = 1 ]; then
+		add_pkg fcitx5
+		add_pkg fcitx5-qt
+		add_pkg fcitx5-gtk
+		add_pkg fcitx5-configtool
+		add_pkg mozc
+		add_pkg fonts-noto-cjk
+		add_pkg fonts-noto-emoji
+	fi
+	if [ "$TESSA" = 1 ] && [ "$PLASMA" = 0 ]; then
+		add_pkg sddm
+	fi
+	if [ "$DESKTOP" = 1 ]; then
+		add_pkg linux-firmware
+	fi
+	if [ "$KDE_APPS" = 1 ]; then
+		MIN_GIB=55
+	fi
+	if [ "$TESSA" = 1 ] && [ "$MIN_GIB" -lt 40 ]; then
+		MIN_GIB=40
+	fi
+	if [ "$NETWORK" = 1 ] && [ "$MIN_GIB" -lt 25 ]; then
+		MIN_GIB=25
+	fi
+
+	if [ "$DESKTOP" = 1 ]; then
+		[ -n "$VIDEO_CARDS" ] || die "video_cards is required for a desktop install"
+		for v in $VIDEO_CARDS; do
+			case "$v" in
+				iris|crocus|i915|radeonsi|r600|nouveau|virgl|svga|softpipe) ;;
+				*) die "invalid video_cards value: $v" ;;
+			esac
+		done
+	else
+		VIDEO_CARDS=""
+	fi
+else
+	DESKTOP=0
+	MIN_GIB=0
+fi
+
 export ZIGNOS_FIRMWARE="$FIRMWARE"
 export ZIGNOS_HOSTNAME="$HOSTNAME"
 export ZIGNOS_USER="$USERNAME"
@@ -112,6 +236,22 @@ export ZIGNOS_PASSWORD="$PASSWORD"
 export ZIGNOS_LOCALE="$LOCALE"
 export ZIGNOS_KEYMAP="$KEYMAP"
 export ZIGNOS_TIMEZONE="$TIMEZONE"
+export ZIGNOS_ONLINE=0
+export ZIGNOS_PACKAGES=""
+export ZIGNOS_VIDEO_CARDS=""
+export ZIGNOS_DESKTOP=0
+export ZIGNOS_SSH=0
+export ZIGNOS_JAPANESE=0
+export ZIGNOS_MIN_GIB=0
+if [ "$MODE" = online ]; then
+	export ZIGNOS_ONLINE=1
+	export ZIGNOS_PACKAGES="$PACKAGES"
+	export ZIGNOS_VIDEO_CARDS="$VIDEO_CARDS"
+	export ZIGNOS_DESKTOP="$DESKTOP"
+	export ZIGNOS_SSH="$SSH"
+	export ZIGNOS_JAPANESE="$JAPANESE"
+	export ZIGNOS_MIN_GIB="$MIN_GIB"
+fi
 
 STATUS_DIR=/run/zignos-gui
 STATUS=$STATUS_DIR/status
@@ -119,6 +259,7 @@ LOG=/var/log/zignos-install.log
 PHASE_FILE=/run/zignos-install.phase
 MNT_FILE=/run/zignos-install.mnt
 TOTAL_FILE=/run/zignos-install.total
+PROGRESS_FILE=/run/zignos-install.progress
 
 install -d -m 0755 "$STATUS_DIR"
 # One installation at a time. The lock lives on the Live tmpfs, so it
@@ -127,14 +268,20 @@ LOCK=$STATUS_DIR/install.lock
 mkdir "$LOCK" 2>/dev/null || die "another installation is already running"
 : > "$LOG"
 chmod 0644 "$LOG"
-rm -f "$PHASE_FILE" "$MNT_FILE" "$TOTAL_FILE"
+rm -f "$PHASE_FILE" "$MNT_FILE" "$TOTAL_FILE" "$PROGRESS_FILE"
 
-phase=disk
+if [ "$MODE" = online ]; then
+	phase=download
+else
+	phase=disk
+fi
 percent=0
+[ "$MODE" = online ] && percent=2
 copied=0
 total=0
 done=0
 error=""
+message=""
 
 write_status() {
 	tmp="$STATUS.tmp.$$"
@@ -146,6 +293,7 @@ write_status() {
 		printf 'total=%s\n' "$total"
 		printf 'done=%s\n' "$done"
 		printf 'error=%s\n' "$error"
+		printf 'message=%s\n' "$message"
 	} > "$tmp" || return 0
 	chmod 0644 "$tmp"
 	mv "$tmp" "$STATUS"
@@ -160,7 +308,11 @@ trap cleanup EXIT INT TERM
 
 write_status
 
-"$ENGINE" --yes "$DISK" </dev/null >>"$LOG" 2>&1 &
+if [ "$MODE" = online ]; then
+	"$ENGINE" --yes --online "$DISK" </dev/null >>"$LOG" 2>&1 &
+else
+	"$ENGINE" --yes "$DISK" </dev/null >>"$LOG" 2>&1 &
+fi
 ENGINE_PID=$!
 
 used0=""
@@ -168,39 +320,63 @@ while kill -0 "$ENGINE_PID" 2>/dev/null; do
 	if [ -f "$PHASE_FILE" ]; then
 		raw=$(cat "$PHASE_FILE" 2>/dev/null || true)
 		case "$raw" in
-			disk|copy|configure|boot|grub|finish|done) phase=$raw ;;
+			disk|download|extract|packages|configure|boot|grub|finish|done) phase=$raw ;;
 		esac
 	fi
-	mnt=$(cat "$MNT_FILE" 2>/dev/null || true)
-	total=$(cat "$TOTAL_FILE" 2>/dev/null || true)
-	case "$total" in ''|*[!0-9]*) total=0 ;; esac
-	if [ -n "$mnt" ] && [ "$total" -gt 0 ] && [ -d "$mnt" ]; then
-		used=$(df -B1 --output=used "$mnt" 2>/dev/null |
-			tail -n1 | tr -dc '0-9') || true
-		case "$used" in ''|*[!0-9]*) used="" ;; esac
-		if [ -n "$used" ]; then
-			[ -n "$used0" ] || used0=$used
-			copied=$((used - used0))
-			[ "$copied" -lt 0 ] && copied=0
-			[ "$copied" -gt "$total" ] && copied=$total
-		fi
+	if [ "$MODE" = online ] && [ -f "$PROGRESS_FILE" ]; then
+		while IFS='=' read -r k v; do
+			case "$k" in
+				percent) case "$v" in ''|*[!0-9]*) ;; *) percent=$v ;; esac ;;
+				copied) case "$v" in ''|*[!0-9]*) ;; *) copied=$v ;; esac ;;
+				total) case "$v" in ''|*[!0-9]*) ;; *) total=$v ;; esac ;;
+				message) message=$v ;;
+			esac
+		done < "$PROGRESS_FILE"
 	fi
-	case "$phase" in
-		disk) percent=2 ;;
-		copy)
-			if [ "$total" -gt 0 ]; then
-				percent=$((8 + copied * 67 / total))
-			else
-				percent=8
+	if [ "$MODE" = offline ]; then
+		mnt=$(cat "$MNT_FILE" 2>/dev/null || true)
+		total=$(cat "$TOTAL_FILE" 2>/dev/null || true)
+		case "$total" in ''|*[!0-9]*) total=0 ;; esac
+		if [ -n "$mnt" ] && [ "$total" -gt 0 ] && [ -d "$mnt" ]; then
+			used=$(df -B1 --output=used "$mnt" 2>/dev/null |
+				tail -n1 | tr -dc '0-9') || true
+			case "$used" in ''|*[!0-9]*) used="" ;; esac
+			if [ -n "$used" ]; then
+				[ -n "$used0" ] || used0=$used
+				copied=$((used - used0))
+				[ "$copied" -lt 0 ] && copied=0
+				[ "$copied" -gt "$total" ] && copied=$total
 			fi
-			[ "$percent" -gt 75 ] && percent=75
-			;;
-		configure) percent=80 ;;
-		boot) percent=86 ;;
-		grub) percent=92 ;;
-		finish) percent=97 ;;
-		done) percent=100 ;;
-	esac
+		fi
+		case "$phase" in
+			disk) percent=2 ;;
+			copy)
+				if [ "$total" -gt 0 ]; then
+					percent=$((8 + copied * 67 / total))
+				else
+					percent=8
+				fi
+				[ "$percent" -gt 75 ] && percent=75
+				;;
+			configure) percent=80 ;;
+			boot) percent=86 ;;
+			grub) percent=92 ;;
+			finish) percent=97 ;;
+			done) percent=100 ;;
+		esac
+	else
+		case "$phase" in
+			download) percent=4 ;;
+			disk) percent=12 ;;
+			extract) percent=18 ;;
+			packages) percent=25 ;;
+			configure) percent=85 ;;
+			boot) percent=90 ;;
+			grub) percent=95 ;;
+			finish) percent=98 ;;
+			done) percent=100 ;;
+		esac
+	fi
 	write_status
 	sleep 1
 done
@@ -214,6 +390,7 @@ if [ "$rc" -eq 0 ]; then
 	copied=$total
 	done=1
 	error=""
+	message="インストールが完了しました"
 else
 	phase=failed
 	percent=0

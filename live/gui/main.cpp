@@ -23,8 +23,11 @@ int main(int argc, char *argv[])
                                         QStringLiteral("Window size, e.g. 1000x660."),
                                         QStringLiteral("WxH")));
     parser.addOption(QCommandLineOption(QStringLiteral("step"),
-                                        QStringLiteral("Initial step (0-6)."),
+                                        QStringLiteral("Initial step (0-7)."),
                                         QStringLiteral("n")));
+    parser.addOption(QCommandLineOption(QStringLiteral("mode"),
+                                        QStringLiteral("Initial mode: offline or online."),
+                                        QStringLiteral("mode"), QStringLiteral("offline")));
     parser.addOption(QCommandLineOption(QStringLiteral("demo"),
                                         QStringLiteral("Demo data and a simulated install.")));
     parser.addOption(QCommandLineOption(QStringLiteral("screenshot"),
@@ -78,11 +81,15 @@ int main(int argc, char *argv[])
             step = value;
     }
 
+    QString mode = parser.value(QStringLiteral("mode")).toLower();
+    if (mode != QLatin1String("online"))
+        mode = QStringLiteral("offline");
+
     // Use a predictable style: the Live image also ships Plasma's
     // org.kde.desktop style, which would otherwise restyle the controls.
     QQuickStyle::setStyle(QStringLiteral("Basic"));
 
-    Backend backend(windowed, width, height, step, demo);
+    Backend backend(windowed, width, height, step, demo, mode);
 
     QQmlApplicationEngine engine;
     engine.rootContext()->setContextProperty(QStringLiteral("backend"), &backend);

@@ -49,6 +49,7 @@ tar -C / \
 	--exclude='./usr/lib/rustlib/*' \
 	--exclude='./usr/lib/librustc_driver*' \
 	--exclude='./usr/lib/libLLVM.so.23.1-rust*' \
+	--exclude='./usr/lib/firmware/*' \
 	--exclude='./usr/local/*' \
 	--exclude='./usr/bin/rustc' --exclude='./usr/bin/cargo' \
 	--exclude='./usr/bin/rust-*' \

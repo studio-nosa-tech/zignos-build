@@ -1,5 +1,8 @@
 #include "backend.h"
 
+#include <algorithm>
+
+#include <QByteArray>
 #include <QCoreApplication>
 #include <QDir>
 #include <QFile>
@@ -38,10 +41,16 @@ QString phaseText(const QString &phase)
 {
     if (phase == QLatin1String("disk"))
         return QStringLiteral("ディスクの準備");
+    if (phase == QLatin1String("download"))
+        return QStringLiteral("stage3 のダウンロード");
+    if (phase == QLatin1String("extract"))
+        return QStringLiteral("stage3 の展開");
+    if (phase == QLatin1String("packages"))
+        return QStringLiteral("パッケージのビルド");
     if (phase == QLatin1String("copy"))
         return QStringLiteral("システムのコピー");
     if (phase == QLatin1String("configure"))
-        return QStringLiteral("ユーザー / Live 設定");
+        return QStringLiteral("インストール先の設定");
     if (phase == QLatin1String("boot"))
         return QStringLiteral("カーネルと initramfs");
     if (phase == QLatin1String("grub"))
@@ -58,13 +67,17 @@ QString phaseText(const QString &phase)
 } // namespace
 
 Backend::Backend(bool windowed, int windowWidth, int windowHeight,
-                 int initialStep, bool demo, QObject *parent)
+                 int initialStep, bool demo, const QString &initialMode,
+                 QObject *parent)
     : QObject(parent)
     , m_windowed(windowed)
     , m_windowWidth(windowWidth)
     , m_windowHeight(windowHeight)
-    , m_initialStep(qBound(0, initialStep, 6))
+    , m_initialStep(qBound(0, initialStep, 7))
     , m_demo(demo)
+    , m_initialMode(initialMode == QLatin1String("online")
+                        ? QStringLiteral("online")
+                        : QStringLiteral("offline"))
 {
     if (m_demo) {
         m_uefi = true;
@@ -90,10 +103,19 @@ Backend::Backend(bool windowed, int windowWidth, int windowHeight,
         m_disks.append(b);
         m_ramText = QStringLiteral("16 GB");
         m_networkUp = true;
-        m_releaseName = QStringLiteral("ZIGNOS 2026.11.24 (demo)");
-        m_versionId = QStringLiteral("2026.11.24");
+        m_networkReady = true;
+        m_wifiAvailable = true;
+        m_onlineAvailable = true;
+        m_stage3Release = QStringLiteral("2026.11.29");
+        m_stage3Size = 1117734792LL;
+        m_stage3Url = QStringLiteral("https://example.invalid/zignos-stage3.tar.xz");
+        m_stage3Sha256 = QString(64, QLatin1Char('0'));
+        m_detectedVideoCards = QStringLiteral("virgl");
+        m_releaseName = QStringLiteral("ZIGNOS 2026.11.29 (demo)");
+        m_versionId = QStringLiteral("2026.11.29");
     } else {
         enumerateDisks();
+        readOnlineConfig();
         readSystemInfo();
         readRelease();
     }
@@ -103,6 +125,8 @@ Backend::Backend(bool windowed, int windowWidth, int windowHeight,
     connect(&m_pollTimer, &QTimer::timeout, this, &Backend::pollStatus);
     m_demoTimer.setInterval(120);
     connect(&m_demoTimer, &QTimer::timeout, this, &Backend::demoStep);
+    if (!m_demo)
+        QTimer::singleShot(0, this, &Backend::refreshNetwork);
 }
 
 int Backend::elapsed() const
@@ -256,7 +280,63 @@ void Backend::readSystemInfo()
             break;
         }
     }
+
+    // Pick a sensible Mesa VIDEO_CARDS default from the DRM device. The
+    // software screen lets the user override it (older Intel, r600, ...).
+    const QDir drm(QStringLiteral("/sys/class/drm"));
+    const QStringList cards = drm.entryList({QStringLiteral("card[0-9]*")},
+                                            QDir::Dirs | QDir::NoDotAndDotDot, QDir::Name);
+    for (const QString &card : cards) {
+        QFile vendorFile(drm.filePath(card + QStringLiteral("/device/vendor")));
+        if (!vendorFile.open(QIODevice::ReadOnly))
+            continue;
+        const QString vendor = QString::fromUtf8(vendorFile.readAll()).trimmed().toLower();
+        if (vendor == QLatin1String("0x8086"))
+            m_detectedVideoCards = QStringLiteral("iris");
+        else if (vendor == QLatin1String("0x1002"))
+            m_detectedVideoCards = QStringLiteral("radeonsi");
+        else if (vendor == QLatin1String("0x10de"))
+            m_detectedVideoCards = QStringLiteral("nouveau");
+        else if (vendor == QLatin1String("0x1af4") || vendor == QLatin1String("0x1234"))
+            m_detectedVideoCards = QStringLiteral("virgl");
+        else if (vendor == QLatin1String("0x15ad") || vendor == QLatin1String("0x80ee"))
+            m_detectedVideoCards = QStringLiteral("svga");
+        if (!m_detectedVideoCards.isEmpty())
+            break;
+    }
+    if (m_detectedVideoCards.isEmpty())
+        m_detectedVideoCards = QStringLiteral("softpipe");
+
+    m_wifiAvailable = QFileInfo(QStringLiteral("/usr/sbin/zignos-wifi-connect")).isExecutable()
+                      && !QStandardPaths::findExecutable(QStringLiteral("nmcli")).isEmpty()
+                      && (QFileInfo(QStringLiteral("/usr/lib/firmware/regulatory.db")).exists()
+                          || QFileInfo(QStringLiteral("/lib/firmware/regulatory.db")).exists());
 #endif
+}
+
+void Backend::readOnlineConfig()
+{
+    QFile f(QStringLiteral("/etc/zignos-online.conf"));
+    if (!f.open(QIODevice::ReadOnly))
+        return;
+    while (!f.atEnd()) {
+        const QString line = QString::fromUtf8(f.readLine()).trimmed();
+        const int eq = line.indexOf(QLatin1Char('='));
+        if (eq <= 0)
+            continue;
+        const QString key = line.left(eq);
+        const QString value = line.mid(eq + 1);
+        if (key == QLatin1String("ONLINE_RELEASE"))
+            m_stage3Release = value;
+        else if (key == QLatin1String("STAGE3_URL"))
+            m_stage3Url = value;
+        else if (key == QLatin1String("STAGE3_SHA256"))
+            m_stage3Sha256 = value;
+        else if (key == QLatin1String("STAGE3_SIZE"))
+            m_stage3Size = value.toLongLong();
+    }
+    m_onlineAvailable = !m_stage3Release.isEmpty() && !m_stage3Url.isEmpty()
+                        && m_stage3Sha256.size() == 64;
 }
 
 void Backend::readRelease()
@@ -277,10 +357,23 @@ void Backend::readRelease()
 
     QString pretty;
     QString version;
-    if (!parse(QStringLiteral("/etc/zignos-release"), &pretty, &version))
-        parse(QStringLiteral("/etc/os-release"), &pretty, &version);
-    m_releaseName = pretty.isEmpty() ? QStringLiteral("ZIGNOS 2026.11.24 (dev)") : pretty;
-    m_versionId = version.isEmpty() ? QStringLiteral("2026.11.24") : version;
+    parse(QStringLiteral("/etc/zignos-release"), &pretty, &version);
+    if (pretty.isEmpty() || version.isEmpty()) {
+        QString fallbackPretty;
+        QString fallbackVersion;
+        if (parse(QStringLiteral("/etc/os-release"), &fallbackPretty, &fallbackVersion)) {
+            if (pretty.isEmpty())
+                pretty = fallbackPretty;
+            if (version.isEmpty())
+                version = fallbackVersion;
+        }
+    }
+    if (pretty.isEmpty())
+        pretty = QStringLiteral("ZIGNOS (dev)");
+    if (version.isEmpty())
+        version = m_stage3Release.isEmpty() ? QStringLiteral("dev") : m_stage3Release;
+    m_releaseName = pretty;
+    m_versionId = version;
 }
 
 void Backend::buildMenus()
@@ -359,6 +452,25 @@ void Backend::buildMenus()
         m_defaultLocale = QStringLiteral("en_US.UTF-8");
     else
         m_defaultLocale = locales.first();
+
+    add(m_videoCardOptions, QStringLiteral("iris"),
+        QStringLiteral("Intel Gen8+ (iris)"));
+    add(m_videoCardOptions, QStringLiteral("crocus"),
+        QStringLiteral("Intel Gen4-7 (crocus)"));
+    add(m_videoCardOptions, QStringLiteral("i915"),
+        QStringLiteral("Intel Gen3 (i915)"));
+    add(m_videoCardOptions, QStringLiteral("radeonsi"),
+        QStringLiteral("AMD GCN+ (radeonsi)"));
+    add(m_videoCardOptions, QStringLiteral("r600"),
+        QStringLiteral("AMD R600/R7000 (r600)"));
+    add(m_videoCardOptions, QStringLiteral("nouveau"),
+        QStringLiteral("NVIDIA nouveau"));
+    add(m_videoCardOptions, QStringLiteral("virgl"),
+        QStringLiteral("QEMU virtio-gpu (virgl)"));
+    add(m_videoCardOptions, QStringLiteral("svga"),
+        QStringLiteral("VMware / VirtualBox (svga)"));
+    add(m_videoCardOptions, QStringLiteral("softpipe"),
+        QStringLiteral("ソフトウェア (softpipe)"));
 }
 
 void Backend::startInstall(const QVariantMap &config)
@@ -374,6 +486,46 @@ void Backend::startInstall(const QVariantMap &config)
     const QString keymap = config.value(QStringLiteral("keymap")).toString().trimmed();
     const QString timezone = config.value(QStringLiteral("timezone")).toString().trimmed();
     const QString firmware = config.value(QStringLiteral("firmware")).toString().trimmed();
+    const QString mode = config.value(QStringLiteral("mode"), QStringLiteral("offline")).toString();
+    const bool plasma = config.value(QStringLiteral("plasma"), false).toBool();
+    const bool kdeApps = config.value(QStringLiteral("kde_apps"), false).toBool();
+    const bool tessa = config.value(QStringLiteral("tessa"), false).toBool();
+    const bool flatpak = config.value(QStringLiteral("flatpak"), false).toBool();
+    const bool ssh = config.value(QStringLiteral("ssh"), false).toBool();
+    const bool network = config.value(QStringLiteral("network"), true).toBool();
+    const bool japanese = config.value(QStringLiteral("japanese"), false).toBool();
+    const QString videoCards = config.value(QStringLiteral("video_cards")).toString().trimmed();
+
+    if (mode != QLatin1String("offline") && mode != QLatin1String("online")) {
+        fail(QStringLiteral("インストール方法が不正です。"));
+        return;
+    }
+    if (mode == QLatin1String("online")) {
+        if (!m_onlineAvailable) {
+            fail(QStringLiteral("オンラインインストールの情報がありません。"));
+            return;
+        }
+        if (!m_networkReady) {
+            fail(QStringLiteral("ネットワークに接続してから開始してください。"));
+            return;
+        }
+        if (kdeApps && !plasma) {
+            fail(QStringLiteral("KDE アプリには KDE Plasma が必要です。"));
+            return;
+        }
+        if (flatpak && !plasma && !tessa) {
+            fail(QStringLiteral("Flatpak にはデスクトップが必要です。"));
+            return;
+        }
+        if (japanese && !plasma) {
+            fail(QStringLiteral("日本語入力には KDE Plasma が必要です。"));
+            return;
+        }
+        if ((plasma || tessa) && videoCards.isEmpty()) {
+            fail(QStringLiteral("GPU を選択してください。"));
+            return;
+        }
+    }
 
     if (!QRegularExpression(QStringLiteral("^/dev/[A-Za-z0-9/_-]+$")).match(disk).hasMatch()) {
         fail(QStringLiteral("インストール先が不正です。"));
@@ -405,8 +557,10 @@ void Backend::startInstall(const QVariantMap &config)
     m_done = false;
     m_errorText.clear();
     m_logText.clear();
-    m_phase = QStringLiteral("disk");
+    m_phase = mode == QLatin1String("online") ? QStringLiteral("download")
+                                              : QStringLiteral("disk");
     m_phaseMessage = phaseText(m_phase);
+    m_phaseDetail.clear();
     m_percent = 0;
     m_copiedBytes = 0;
     m_totalBytes = 0;
@@ -466,6 +620,16 @@ void Backend::startInstall(const QVariantMap &config)
 
     QByteArray input;
     input += "run=" + m_runId.toUtf8() + "\n";
+    input += "mode=" + mode.toUtf8() + "\n";
+    input += "plasma=" + QByteArray::number(plasma ? 1 : 0) + "\n";
+    input += "kde_apps=" + QByteArray::number(kdeApps ? 1 : 0) + "\n";
+    input += "tessa=" + QByteArray::number(tessa ? 1 : 0) + "\n";
+    input += "flatpak=" + QByteArray::number(flatpak ? 1 : 0) + "\n";
+    input += "ssh=" + QByteArray::number(ssh ? 1 : 0) + "\n";
+    input += "network=" + QByteArray::number(network ? 1 : 0) + "\n";
+    input += "japanese=" + QByteArray::number(japanese ? 1 : 0) + "\n";
+    if (!videoCards.isEmpty())
+        input += "video_cards=" + videoCards.toUtf8() + "\n";
     input += "firmware=" + firmware.toUtf8() + "\n";
     input += "hostname=" + hostname.toUtf8() + "\n";
     input += "user=" + user.toUtf8() + "\n";
@@ -482,7 +646,9 @@ void Backend::startDemo()
 {
     m_demoTick = 0;
     m_demoStarted = true;
-    m_totalBytes = 4000000000LL;
+    m_totalBytes = m_initialMode == QLatin1String("online") ? m_stage3Size
+                                                           : 4000000000LL;
+    m_phaseDetail.clear();
     m_logText.clear();
     m_demoTimer.start();
     demoStep();
@@ -499,6 +665,75 @@ void Backend::demoStep()
         if (m_logText.size() > 32000)
             m_logText = m_logText.right(32000);
     };
+
+    if (m_initialMode == QLatin1String("online")) {
+        const qint64 stageSize = m_stage3Size > 0 ? m_stage3Size : 1117734792LL;
+        if (t < 10) {
+            m_phase = QStringLiteral("download");
+            m_percent = 2 + t;
+            m_totalBytes = stageSize;
+            m_copiedBytes = qint64(stageSize * (t + 1) / 10.0);
+            m_phaseDetail = QStringLiteral("stage3 をダウンロード中…");
+            if (t == 0)
+                line(QStringLiteral("== stage3 をダウンロード"));
+        } else if (t < 15) {
+            m_phase = QStringLiteral("disk");
+            m_percent = 14;
+            m_phaseDetail = QStringLiteral("ディスクを準備しています…");
+            if (t == 10)
+                line(QStringLiteral("== パーティションを作成: /dev/nvme0n1 (GPT)"));
+        } else if (t < 22) {
+            m_phase = QStringLiteral("extract");
+            m_percent = 18;
+            m_phaseDetail = QStringLiteral("stage3 を展開しています…");
+            if (t == 15)
+                line(QStringLiteral("== stage3 を展開"));
+        } else if (t < 48) {
+            m_phase = QStringLiteral("packages");
+            const double f = (t - 22) / 26.0;
+            m_totalBytes = 291;
+            m_copiedBytes = qint64(291 * f);
+            m_percent = 25 + int(57 * f);
+            m_phaseDetail = QStringLiteral("パッケージをビルドしています… (%1 / 291)")
+                                .arg(m_copiedBytes);
+            if (t == 22)
+                line(QStringLiteral("== zpkg install linux grub plasma-meta"));
+        } else if (t < 52) {
+            m_phase = QStringLiteral("configure");
+            m_percent = 85;
+            m_phaseDetail = QStringLiteral("ユーザーとサービスを設定しています…");
+            if (t == 48)
+                line(QStringLiteral("== ユーザー / サービスを設定"));
+        } else if (t < 55) {
+            m_phase = QStringLiteral("boot");
+            m_percent = 90;
+            m_phaseDetail = QStringLiteral("カーネルと initramfs を確認しています…");
+        } else if (t < 58) {
+            m_phase = QStringLiteral("grub");
+            m_percent = 95;
+            m_phaseDetail = QStringLiteral("GRUB をインストールしています…");
+        } else if (t < 61) {
+            m_phase = QStringLiteral("finish");
+            m_percent = 98;
+            m_phaseDetail = QStringLiteral("仕上げています…");
+        } else {
+            m_phase = QStringLiteral("done");
+            m_percent = 100;
+            m_copiedBytes = m_totalBytes;
+            m_running = false;
+            m_done = true;
+            m_demoTimer.stop();
+            m_phaseDetail = QStringLiteral("インストールが完了しました");
+            line(QStringLiteral("== ZIGNOS-INSTALL-COMPLETE"));
+            m_phaseMessage = phaseText(m_phase);
+            emit statusChanged();
+            emit installFinished(true);
+            return;
+        }
+        m_phaseMessage = phaseText(m_phase);
+        emit statusChanged();
+        return;
+    }
 
     if (t == 0) {
         m_phase = QStringLiteral("disk");
@@ -583,11 +818,15 @@ void Backend::pollStatus()
             const qint64 total = kv.value(QStringLiteral("total")).toLongLong(&ok);
             if (ok && total > 0)
                 m_totalBytes = total;
+            const QString detail = kv.value(QStringLiteral("message"));
+            if (!detail.isEmpty())
+                m_phaseDetail = detail;
             if (kv.value(QStringLiteral("done")) == QLatin1String("1") && !m_done) {
                 m_running = false;
                 m_done = true;
                 m_phase = QStringLiteral("done");
                 m_phaseMessage = phaseText(m_phase);
+                m_phaseDetail = QStringLiteral("インストールが完了しました");
                 m_percent = 100;
                 m_copiedBytes = m_totalBytes;
                 m_pollTimer.stop();
@@ -648,6 +887,249 @@ void Backend::fail(const QString &message)
     }
     emit statusChanged();
     emit installFinished(false);
+}
+
+void Backend::refreshNetwork()
+{
+    if (m_demo) {
+        m_networkReady = true;
+        m_networkChecking = false;
+        m_networkError.clear();
+        emit networkChanged();
+        return;
+    }
+    if (m_netProc)
+        return;
+
+    const QString curl = QStandardPaths::findExecutable(QStringLiteral("curl"));
+    if (curl.isEmpty()) {
+        m_networkReady = false;
+        m_networkChecking = false;
+        m_networkError = QStringLiteral("curl が見つかりません。");
+        emit networkChanged();
+        return;
+    }
+
+    m_networkChecking = true;
+    m_networkReady = false;
+    m_networkError.clear();
+    emit networkChanged();
+
+    const QString url = m_stage3Url.isEmpty() ? QStringLiteral("https://github.com/")
+                                              : m_stage3Url;
+    m_netProc = new QProcess(this);
+    m_netProc->setProcessChannelMode(QProcess::MergedChannels);
+    connect(m_netProc, &QProcess::errorOccurred, this, [this](QProcess::ProcessError error) {
+        if (error != QProcess::FailedToStart || !m_netProc)
+            return;
+        m_networkChecking = false;
+        m_networkReady = false;
+        m_networkError = QStringLiteral("ネットワーク確認を起動できませんでした。");
+        m_netProc->deleteLater();
+        m_netProc = nullptr;
+        emit networkChanged();
+    });
+    connect(m_netProc, QOverload<int, QProcess::ExitStatus>::of(&QProcess::finished), this,
+            [this](int code, QProcess::ExitStatus status) {
+                if (!m_netProc)
+                    return;
+                m_networkChecking = false;
+                m_networkReady = status == QProcess::NormalExit && code == 0;
+                m_networkError = m_networkReady
+                                     ? QString()
+                                     : QStringLiteral("インターネットに接続できません。WiFi か有線を確認してください。");
+                m_netProc->deleteLater();
+                m_netProc = nullptr;
+                emit networkChanged();
+            });
+    m_netProc->start(curl, {QStringLiteral("-fsIL"), QStringLiteral("--max-time"),
+                            QStringLiteral("8"), url});
+}
+
+void Backend::parseWifiOutput(const QByteArray &data)
+{
+    m_wifiNetworks.clear();
+    QHash<QString, QString> cur;
+    auto flush = [this, &cur]() {
+        const QString ssid = cur.value(QStringLiteral("SSID")).trimmed();
+        if (!ssid.isEmpty()) {
+            QVariantMap ap;
+            ap.insert(QStringLiteral("ssid"), ssid);
+            ap.insert(QStringLiteral("signal"),
+                      qBound(0, cur.value(QStringLiteral("SIGNAL")).toInt(), 100));
+            QString security = cur.value(QStringLiteral("SECURITY")).trimmed();
+            if (security.isEmpty() || security == QLatin1String("--"))
+                security = QStringLiteral("オープン");
+            ap.insert(QStringLiteral("security"), security);
+            const QString inUse = cur.value(QStringLiteral("IN-USE")).trimmed();
+            ap.insert(QStringLiteral("active"),
+                      inUse == QLatin1String("*") || inUse.compare(QLatin1String("yes"),
+                                                                  Qt::CaseInsensitive) == 0);
+            m_wifiNetworks.append(ap);
+        }
+        cur.clear();
+    };
+
+    const QStringList lines = QString::fromUtf8(data).split(QLatin1Char('\n'));
+    for (const QString &raw : lines) {
+        const QString line = raw.trimmed();
+        if (line.isEmpty()) {
+            flush();
+            continue;
+        }
+        const int colon = line.indexOf(QLatin1Char(':'));
+        if (colon <= 0)
+            continue;
+        const QString key = line.left(colon).trimmed();
+        const QString value = line.mid(colon + 1);
+        if (key == QLatin1String("IN-USE") && cur.contains(QStringLiteral("SSID")))
+            flush();
+        cur.insert(key, value);
+    }
+    flush();
+
+    std::sort(m_wifiNetworks.begin(), m_wifiNetworks.end(),
+              [](const QVariant &a, const QVariant &b) {
+                  const QVariantMap am = a.toMap();
+                  const QVariantMap bm = b.toMap();
+                  if (am.value(QStringLiteral("active")).toBool()
+                      != bm.value(QStringLiteral("active")).toBool())
+                      return am.value(QStringLiteral("active")).toBool();
+                  return am.value(QStringLiteral("signal")).toInt()
+                         > bm.value(QStringLiteral("signal")).toInt();
+              });
+}
+
+void Backend::scanWifi()
+{
+    if (m_wifiProc)
+        return;
+    if (m_demo) {
+        m_wifiNetworks.clear();
+        auto addDemo = [this](const QString &name, int signal) {
+            QVariantMap ap;
+            ap.insert(QStringLiteral("ssid"), name);
+            ap.insert(QStringLiteral("signal"), signal);
+            ap.insert(QStringLiteral("security"), QStringLiteral("WPA2"));
+            ap.insert(QStringLiteral("active"), false);
+            m_wifiNetworks.append(ap);
+        };
+        addDemo(QStringLiteral("ZIGNOS-Demo"), 92);
+        addDemo(QStringLiteral("Guest"), 61);
+        addDemo(QStringLiteral("Lab-5G"), 38);
+        m_wifiError.clear();
+        emit wifiChanged();
+        return;
+    }
+
+    const QString doas = QStandardPaths::findExecutable(QStringLiteral("doas"));
+    const QString helper = QStringLiteral("/usr/sbin/zignos-wifi-connect");
+    if (doas.isEmpty() || !QFileInfo(helper).isExecutable()) {
+        m_wifiError = QStringLiteral("WiFi ヘルパーが見つかりません。");
+        emit wifiChanged();
+        return;
+    }
+
+    m_wifiScanning = true;
+    m_wifiError.clear();
+    emit wifiChanged();
+    m_wifiProc = new QProcess(this);
+    m_wifiProc->setProcessChannelMode(QProcess::SeparateChannels);
+    connect(m_wifiProc, &QProcess::errorOccurred, this, [this](QProcess::ProcessError error) {
+        if (error != QProcess::FailedToStart || !m_wifiProc)
+            return;
+        m_wifiScanning = false;
+        m_wifiError = QStringLiteral("WiFi スキャンを起動できませんでした。");
+        m_wifiProc->deleteLater();
+        m_wifiProc = nullptr;
+        emit wifiChanged();
+    });
+    connect(m_wifiProc, QOverload<int, QProcess::ExitStatus>::of(&QProcess::finished), this,
+            [this](int code, QProcess::ExitStatus status) {
+                if (!m_wifiProc)
+                    return;
+                m_wifiScanning = false;
+                if (status == QProcess::NormalExit && code == 0) {
+                    parseWifiOutput(m_wifiProc->readAllStandardOutput());
+                    m_wifiError.clear();
+                } else {
+                    m_wifiNetworks.clear();
+                    QString err = QString::fromUtf8(m_wifiProc->readAllStandardError()).trimmed();
+                    if (err.isEmpty())
+                        err = QStringLiteral("WiFi デバイスが見つかりません。");
+                    m_wifiError = err;
+                }
+                m_wifiProc->deleteLater();
+                m_wifiProc = nullptr;
+                emit wifiChanged();
+            });
+    m_wifiProc->start(doas, {QStringLiteral("-n"), helper, QStringLiteral("scan")});
+}
+
+void Backend::connectWifi(const QString &ssid, const QString &password)
+{
+    if (m_wifiProc)
+        return;
+    if (ssid.isEmpty() || ssid.contains(QLatin1Char('\n'))
+        || password.contains(QLatin1Char('\n'))) {
+        m_wifiError = QStringLiteral("SSID またはパスワードが不正です。");
+        emit wifiChanged();
+        return;
+    }
+    if (m_demo) {
+        m_networkReady = true;
+        m_networkError.clear();
+        emit networkChanged();
+        return;
+    }
+
+    const QString doas = QStandardPaths::findExecutable(QStringLiteral("doas"));
+    const QString helper = QStringLiteral("/usr/sbin/zignos-wifi-connect");
+    if (doas.isEmpty() || !QFileInfo(helper).isExecutable()) {
+        m_wifiError = QStringLiteral("WiFi ヘルパーが見つかりません。");
+        emit wifiChanged();
+        return;
+    }
+
+    m_wifiConnecting = true;
+    m_wifiError.clear();
+    emit wifiChanged();
+    m_wifiProc = new QProcess(this);
+    m_wifiProc->setProcessChannelMode(QProcess::SeparateChannels);
+    connect(m_wifiProc, &QProcess::errorOccurred, this, [this](QProcess::ProcessError error) {
+        if (error != QProcess::FailedToStart || !m_wifiProc)
+            return;
+        m_wifiConnecting = false;
+        m_wifiError = QStringLiteral("WiFi 接続を起動できませんでした。");
+        m_wifiProc->deleteLater();
+        m_wifiProc = nullptr;
+        emit wifiChanged();
+    });
+    connect(m_wifiProc, QOverload<int, QProcess::ExitStatus>::of(&QProcess::finished), this,
+            [this](int code, QProcess::ExitStatus status) {
+                if (!m_wifiProc)
+                    return;
+                m_wifiConnecting = false;
+                if (status == QProcess::NormalExit && code == 0) {
+                    m_wifiError.clear();
+                } else {
+                    QString err = QString::fromUtf8(m_wifiProc->readAllStandardError()).trimmed();
+                    m_wifiError = err.isEmpty()
+                                      ? QStringLiteral("WiFi に接続できませんでした。")
+                                      : err;
+                }
+                m_wifiProc->deleteLater();
+                m_wifiProc = nullptr;
+                emit wifiChanged();
+                if (status == QProcess::NormalExit && code == 0)
+                    QTimer::singleShot(1500, this, &Backend::refreshNetwork);
+            });
+    m_wifiProc->start(doas, {QStringLiteral("-n"), helper, QStringLiteral("connect")});
+    QByteArray input;
+    input += "ssid=" + ssid.toUtf8() + "\n";
+    input += "password=" + password.toUtf8() + "\n";
+    m_wifiProc->write(input);
+    m_wifiProc->closeWriteChannel();
 }
 
 void Backend::reboot()

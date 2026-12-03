@@ -1,9 +1,10 @@
 # ZIGNOS GUI installer
 
-Qt 6 / QML front-end for the offline (copy the running Live desktop)
-installation. The TUI (`../zignos-installer`) remains available as a
-fallback. The online (stage3 + zpkg build) mode is Phase B and is shown
-disabled in the welcome screen for now.
+Qt 6 / QML front-end for the offline (copy the running Live desktop) and
+online (download stable stage3 + build selected packages) installations.
+The TUI (`../zignos-installer`) remains available as a fallback. Online mode
+uses the stage3 bundled stable recipes; software is selected with checkboxes
+and WiFi can be configured from the welcome screen.
 
 ## Build
 
@@ -47,14 +48,31 @@ doas -n /usr/sbin/zignos-gui-install --disk /dev/... --run <uuid>
 ```
 
 The configuration is sent on stdin as `key=value` lines (the password is
-never in argv or the log). The helper validates every field, exports
-`ZIGNOS_*`, and runs `/usr/sbin/zignos-install --yes <disk>`. It publishes
-progress to `/run/zignos-gui/status` (0644) and the log to
+never in argv or the log). The helper validates every field, maps the
+software checkboxes to package names, exports `ZIGNOS_*`, and runs
+`/usr/sbin/zignos-install --yes [--online] <disk>`. It publishes progress to
+`/run/zignos-gui/status` (0644) and the log to
 `/var/log/zignos-install.log`; the GUI polls those as the unprivileged
 user.
 
-Status keys: `run`, `phase` (`disk`, `copy`, `configure`, `boot`, `grub`,
-`finish`, `done`, `failed`), `percent`, `copied`, `total`, `done`, `error`.
+Offline status keys: `run`, `phase` (`disk`, `copy`, `configure`, `boot`,
+`grub`, `finish`, `done`, `failed`), `percent`, `copied`, `total`, `done`,
+`error`, `message`.
+
+Online adds `download`, `extract`, and `packages`; the engine writes
+`/run/zignos-install.progress` with `percent`, `copied`, `total`, and
+`message` (the current stage3 download or package build).
+
+The welcome screen also offers WiFi setup. The backend calls
+`doas -n /usr/sbin/zignos-wifi-connect scan|connect`; the password is sent on
+stdin and written to a root-only NetworkManager keyfile.
+
+Online configuration keys: `mode=online`, `plasma`, `kde_apps`, `tessa`,
+`flatpak`, `ssh`, `network`, `japanese`, and `video_cards` (the offline path
+keeps `mode=offline` and ignores the software keys).
+
+`--demo --mode online` simulates the online phases for screenshots and UI
+work; `--step` accepts 0–7.
 
 ## Files
 

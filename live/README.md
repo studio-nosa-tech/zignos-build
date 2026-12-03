@@ -17,6 +17,7 @@ El Torito イメージ・ハイブリッド ISO を作る。すべて root で�
 | `grub.cfg` | BIOS / UEFI 共通の GRUB メニュー |
 | `zignos-install` / `zignos-installer` | Live root に導入するインストーラー。リポジトリ直下の `zignos-install.sh` / `zignos-installer.sh` と同期する |
 | `zignos-gui-install` | GUI から `doas` で呼ばれる root ヘルパー(設定検証・進捗公開) |
+| `zignos-wifi-connect` | GUI から `doas` で呼ばれる WiFi スキャン/接続ヘルパー。パスワードは stdin、keyfile は 0600 |
 | `zignos-installer-gui.desktop` | Live セッションのデスクトップ/メニュー用 GUI ランチャー |
 | `zignos-installer.desktop` | アプリケーションメニュー用の TUI ランチャー(フォールバック) |
 | `gui/` | Qt 6 / QML の GUI インストーラ。`gui/build.sh` でビルドする |
@@ -28,6 +29,13 @@ El Torito イメージ・ハイブリッド ISO を作る。すべて root で�
 - `grub-mkimage` / `grub-mkstandalone`、`mkfs.vfat`、`mount`、`mksquashfs`
 - `pycdlib`(ISO 作成)、`xorriso`(ハイブリッド ISO)
 - `/var/tmp/desktop-live/root`(ステージ先)と `/var/tmp/desktop-live/iso`(出力)
+- **オンライン / WiFi 対応**: ビルドホストに `networkmanager-wifi`
+  (`wpa_supplicant` / `iw` / `linux-firmware`)を入れる。`linux-firmware` は
+  rootfs ではなく `linux-firmware` の destroot から別の `firmware.squashfs`
+  として ISO に入れる
+- **stage3 の release manifest**: `ONLINE_RELEASE_JSON` に
+  `zignos-stage3-*.release.json` を指定する。省略時は 2026.11.29 / r22 の
+  組み込み値を使う
 - eMMC へインストールする場合は MMC/SDHCI を組み込んだカーネルが必要
   (`zignos-recipes` の `core/linux/x86_64-generic.config` に含まれる)
 
@@ -37,6 +45,13 @@ El Torito イメージ・ハイブリッド ISO を作る。すべて root で�
 destroot を使う場合は `KVER` に加えて `VMLINUZ=<destroot>/boot/vmlinuz` と
 `MODDIR=<destroot>/lib/modules/<ver>` を指定する。
 
+WiFi ファームウェアは `zpkg build linux-firmware` の destroot を使う:
+
+```sh
+sudo zpkg build linux-firmware
+# 表示された Destroot を FIRMWARE_ROOT に指定する
+```
+
 ## ビルド
 
 ```sh
@@ -44,10 +59,11 @@ destroot を使う場合は `KVER` に加えて `VMLINUZ=<destroot>/boot/vmlinuz
 ./gui/build.sh
 # 1. 実行中のデスクトップをステージ
 sudo ./stage-desktop.sh
-# 2. ホスト固有の情報を除去 + GUI / TUI を導入
-sudo ./sanitize-desktop.sh
-# 3. squashfs / initramfs / EFI / ISO ツリー
-sudo ./build-desktop-iso.sh
+# 2. ホスト固有の情報を除去 + GUI / TUI / WiFi ヘルパーを導入
+sudo ONLINE_RELEASE_JSON=/path/to/zignos-stage3-...release.json \
+  ./sanitize-desktop.sh
+# 3. squashfs / initramfs / firmware.squashfs / EFI / ISO ツリー
+sudo FIRMWARE_ROOT=/var/tmp/linux-firmware-root ./build-desktop-iso.sh
 # 4. ISO9660 + El Torito(CD/DVD 用)
 TREE=/var/tmp/desktop-live/iso python3 make-iso.py /var/tmp/zignos-live.iso
 # 5. USB 起動用ハイブリッド ISO(MBR/GPT/ESP)。rootfs は 4 GiB 未満必須
@@ -60,13 +76,22 @@ GUI はデスクトップのアイコンとアプリケーションメニュー�
 フォールバックとして入る。GUI は `live` ユーザーで動き、インストール開始時だけ
 `doas -n /usr/sbin/zignos-gui-install` を使う。USB ハイブリッド ISO のため、
 sanitize は任意の Firefox と日本語/英語以外の翻訳を削除し、rootfs を 4 GiB
-未満に保つ。オンラインインストールは Phase B で、GUI では「準備中」表示。
+未満に保つ。
+
+オンラインインストールは GUI の「オンライン」から stable stage3 を取得し、
+選択したソフトウェアをソースからビルドする。WiFi ファームウェアを別
+`firmware.squashfs` として同梱するため、ISO は約 5.5 GB になる(8 GB USB 可、
+16 GB 推奨)。`WITH_WIFI=0` でファームウェアなしの ISO も作れる。
 
 ### 環境変数
 
 | 変数 | 既定 | 内容 |
 |---|---|---|
 | `SOURCE_USER` | `zignos` | Live root から削除するホストのユーザー名。ビルドホストのアカウントを指定する |
+| `LIVE_RELEASE` | `2026.11.29` | Live の `/etc/os-release` に書くリリース名 |
+| `ONLINE_RELEASE_JSON` | 空 | オンライン導入で使う stage3 release manifest。省略時は 2026.11.29 の組み込み値 |
+| `WITH_WIFI` | `1` | `0` で WiFi ファームウェア/ツールのチェックを省略した wired-only ISO |
+| `FIRMWARE_ROOT` | `/var/tmp/linux-firmware-root` | `linux-firmware` の destroot。`build-desktop-iso.sh` が `firmware.squashfs` を作る |
 | `LIVE_SANITIZE_PATTERNS` | 空 | `/etc` などを走査する追加パターン(ユーザー名・ホスト名・IP 前置・秘密情報)。**ローカルの値はコミットしない** |
 | `TREE` | `/var/tmp/live-iso` | `make-iso.py` が読む ISO ツリー |
 | `BUILD` | スクリプトのディレクトリ | `build-desktop-iso.sh` / `build-root.sh` が使う |

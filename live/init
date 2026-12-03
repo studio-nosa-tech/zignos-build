@@ -1,8 +1,9 @@
 #!/bin/sh
 # ZIGNOS Live initramfs /init.
 #
-# Finds the ZIGNOSLIVE medium, mounts the squashfs root read-only and layers
-# a tmpfs overlay on top, then switches to the real init (OpenRC).
+# Finds the ZIGNOSLIVE medium, mounts the squashfs root (and the optional
+# WiFi/GPU firmware squashfs) read-only, layers a tmpfs overlay on top, then
+# switches to the real init (OpenRC).
 
 export PATH=/bin:/sbin:/usr/bin:/usr/sbin
 
@@ -51,7 +52,7 @@ if [ -z "$iso" ]; then
 fi
 echo "ZIGNOS Live: medium $iso"
 
-mkdir -p /run/iso /run/rootfs /run/overlay /newroot
+mkdir -p /run/iso /run/rootfs /run/overlay /run/firmware /newroot
 if ! mount -t iso9660 -o ro "$iso" /run/iso; then
 	echo "ZIGNOS Live: mounting the ISO failed." >&2
 	exec /bin/sh
@@ -60,13 +61,19 @@ if ! mount -t squashfs -o ro,loop /run/iso/live/rootfs.squashfs /run/rootfs; the
 	echo "ZIGNOS Live: mounting the squashfs root failed." >&2
 	exec /bin/sh
 fi
+lowerdir=/run/rootfs
+if mount -t squashfs -o ro,loop /run/iso/live/firmware.squashfs /run/firmware 2>/dev/null; then
+	lowerdir=/run/firmware:/run/rootfs
+else
+	echo "ZIGNOS Live: no firmware.squashfs; WiFi/GPU firmware may be missing." >&2
+fi
 if ! mount -t tmpfs -o mode=0755 tmpfs /run/overlay; then
 	echo "ZIGNOS Live: mounting the overlay tmpfs failed." >&2
 	exec /bin/sh
 fi
 mkdir -p /run/overlay/upper /run/overlay/work
 if ! mount -t overlay \
-	-o lowerdir=/run/rootfs,upperdir=/run/overlay/upper,workdir=/run/overlay/work \
+	-o lowerdir="$lowerdir",upperdir=/run/overlay/upper,workdir=/run/overlay/work \
 	overlay /newroot; then
 	echo "ZIGNOS Live: mounting the overlay failed." >&2
 	exec /bin/sh
@@ -74,10 +81,12 @@ fi
 
 # Keep the backing mounts alive under the new root; switch_root removes the
 # initramfs, and the overlay must not lose its lower/upper mounts.
-mkdir -p /newroot/run/iso /newroot/run/rootfs /newroot/run/overlay
+mkdir -p /newroot/run/iso /newroot/run/rootfs /newroot/run/overlay \
+	/newroot/run/firmware
 mount -o move /run/iso /newroot/run/iso
 mount -o move /run/rootfs /newroot/run/rootfs
 mount -o move /run/overlay /newroot/run/overlay
+mount -o move /run/firmware /newroot/run/firmware 2>/dev/null || true
 
 mount -o move /proc /newroot/proc
 mount -o move /sys /newroot/sys

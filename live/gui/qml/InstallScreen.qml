@@ -20,21 +20,33 @@ Item {
         if (backend.failed)
             return "ログを確認してください。";
         switch (backend.phase) {
+        case "download":
+            return "stage3 をダウンロードしています… (" + backend.percent + "%)";
         case "disk":
             return "パーティションを作成しています…";
+        case "extract":
+            return "stage3 を展開しています…";
+        case "packages":
+            return "パッケージをビルド・インストールしています…";
         case "copy":
             return "Testing + KDE Plasma のファイルをコピーしています… ("
                     + backend.percent + "%)";
         case "configure":
-            return "Live 専用の設定を削除し、ユーザーを作成しています…";
+            return root.app.mode === "online"
+                   ? "ユーザーとサービスを設定しています…"
+                   : "Live 専用の設定を削除し、ユーザーを作成しています…";
         case "boot":
-            return "カーネルと initramfs をコピーしています…";
+            return root.app.mode === "online"
+                   ? "カーネルと initramfs を確認しています…"
+                   : "カーネルと initramfs をコピーしています…";
         case "grub":
             return "GRUB をインストールしています…";
         case "finish":
             return "初期設定を書き込んでいます…";
         case "done":
-            return "Testing + KDE Plasma のインストールが完了しました";
+            return root.app.mode === "online"
+                   ? "stable のインストールが完了しました"
+                   : "Testing + KDE Plasma のインストールが完了しました";
         default:
             return "インストールを開始します";
         }
@@ -42,11 +54,20 @@ Item {
 
     function stat() {
         var s = "経過 " + fmt(backend.elapsed);
-        if (backend.totalBytes > 0)
+        if (root.app.mode === "online") {
+            if (backend.phase === "download" && backend.totalBytes > 0)
+                s += " · ダウンロード " + (backend.copiedBytes / 1e6).toFixed(0)
+                     + " / " + (backend.totalBytes / 1e6).toFixed(0) + " MB";
+            else if (backend.phase === "packages" && backend.totalBytes > 0)
+                s += " · ビルド " + backend.copiedBytes + " / " + backend.totalBytes;
+            else if (backend.phaseDetail.length > 0)
+                s += " · " + backend.phaseDetail;
+        } else if (backend.totalBytes > 0) {
             s += " · コピー " + (backend.copiedBytes / 1e9).toFixed(1)
                  + " / " + (backend.totalBytes / 1e9).toFixed(1) + " GB";
-        else
+        } else {
             s += " · 準備中";
+        }
         return s;
     }
 
@@ -89,6 +110,15 @@ Item {
                 }
                 Text {
                     width: parent.width
+                    visible: root.app.mode === "online" && backend.phaseDetail.length > 0
+                    text: backend.phaseDetail
+                    color: Theme.p2
+                    font.family: Theme.mono
+                    font.pixelSize: 10
+                    elide: Text.ElideRight
+                }
+                Text {
+                    width: parent.width
                     text: root.stat()
                     color: Theme.mut
                     font.family: Theme.mono
@@ -109,6 +139,7 @@ Item {
 
         ZPhaseList {
             width: parent.width
+            mode: root.app.mode
             phase: backend.phase
             failed: backend.failed
         }
@@ -131,7 +162,7 @@ Item {
         Rectangle {
             visible: root.showLog
             width: parent.width
-            height: 112
+            height: root.app.mode === "online" ? 96 : 112
             color: "#d905040c"
             border.width: 1
             border.color: Theme.ln

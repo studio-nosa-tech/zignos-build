@@ -64,7 +64,10 @@ Item {
 
         Text {
             width: parent.width
-            text: "Testing + KDE Plasma が導入されました。追加ソフトは zpkg でいつでも入れられます。"
+            text: root.app.mode === "online"
+                  ? "stable " + backend.stage3Release + " と選択したソフトウェアが導入されました。"
+                    + "追加ソフトは zpkg でいつでも入れられます。"
+                  : "Testing + KDE Plasma が導入されました。追加ソフトは zpkg でいつでも入れられます。"
             color: Theme.mut
             font.family: Theme.sans
             font.pixelSize: 10

@@ -1,0 +1,92 @@
+#!/bin/sh
+# ZIGNOS Live WiFi helper.
+#
+# The GUI runs as the unprivileged live user and calls this through doas:
+#   doas -n /usr/sbin/zignos-wifi-connect scan
+#   doas -n /usr/sbin/zignos-wifi-connect connect < config
+#
+# "scan" prints nmcli's multiline output. "connect" reads ssid= and
+# password= from stdin, writes a root-only NetworkManager keyfile and
+# activates it. The password is never placed in argv or logged.
+set -eu
+
+die() { echo "zignos-wifi-connect: $*" >&2; exit 1; }
+
+command -v nmcli >/dev/null 2>&1 || die "nmcli is not installed"
+
+case "${1:-}" in
+	scan)
+		exec nmcli -m multiline -f IN-USE,SSID,SIGNAL,SECURITY \
+			device wifi list --rescan yes
+		;;
+	connect)
+		;;
+	*)
+		echo "usage: zignos-wifi-connect scan|connect" >&2
+		exit 2
+		;;
+esac
+
+SSID=""
+PASSWORD=""
+while IFS= read -r line; do
+	case "$line" in
+		ssid=*) SSID=${line#ssid=} ;;
+		password=*) PASSWORD=${line#password=} ;;
+	esac
+done
+
+[ -n "$SSID" ] || die "missing ssid"
+
+esc() {
+	printf '%s' "$1" | sed 's/\\/\\\\/g; s/"/\\"/g'
+}
+
+DIR=/etc/NetworkManager/system-connections
+[ -d "$DIR" ] || die "NetworkManager system-connections directory is missing"
+
+# Keep one zignos-managed profile at a time; the Live image starts with no
+# saved connections, so removing an old one cannot break a user profile.
+for f in "$DIR"/zignos-wifi-*.nmconnection; do
+	[ -e "$f" ] || continue
+	rm -f "$f"
+done
+
+uuid=$(cat /proc/sys/kernel/random/uuid | tr -d '-')
+name="zignos-wifi-$uuid"
+path="$DIR/$name.nmconnection"
+umask 077
+{
+	echo '[connection]'
+	echo "id=$name"
+	echo "uuid=$uuid"
+	echo 'type=wifi'
+	echo 'autoconnect=true'
+	echo
+	echo '[wifi]'
+	printf 'ssid="%s"\n' "$(esc "$SSID")"
+	echo 'mode=infrastructure'
+	if [ -n "$PASSWORD" ]; then
+		echo
+		echo '[wifi-security]'
+		echo 'key-mgmt=wpa-psk'
+		printf 'psk="%s"\n' "$(esc "$PASSWORD")"
+	fi
+	echo
+	echo '[ipv4]'
+	echo 'method=auto'
+} >"$path"
+chmod 600 "$path"
+
+cleanup() {
+	rm -f "$path"
+	nmcli connection reload >/dev/null 2>&1 || true
+}
+trap cleanup EXIT INT TERM
+
+nmcli connection reload >/dev/null 2>&1 || die "cannot reload NetworkManager"
+if ! err=$(nmcli connection up "$name" 2>&1); then
+	die "could not connect to $SSID: $err"
+fi
+trap - EXIT INT TERM
+echo "OK $name"

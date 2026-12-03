@@ -27,7 +27,7 @@ ApplicationWindow {
     QtObject {
         id: app
 
-        readonly property var steps: [
+        readonly property var offlineSteps: [
             { key: "welcome", title: "ようこそ", eyebrow: "WELCOME",
               subtitle: "ZIGNOS へようこそ。インストールを始めましょう。" },
             { key: "locale", title: "地域・キー", eyebrow: "LOCALE",
@@ -43,11 +43,30 @@ ApplicationWindow {
             { key: "complete", title: "完了", eyebrow: "COMPLETE",
               subtitle: "おつかれさまでした。" }
         ]
+        readonly property var onlineSteps: [
+            { key: "welcome", title: "ようこそ", eyebrow: "WELCOME",
+              subtitle: "ZIGNOS へようこそ。インストールを始めましょう。" },
+            { key: "locale", title: "地域・キー", eyebrow: "LOCALE",
+              subtitle: "場所とキーボードを選びます。" },
+            { key: "disk", title: "ディスク", eyebrow: "DISK",
+              subtitle: "ZIGNOS を入れるディスクを選びます。" },
+            { key: "user", title: "ユーザー", eyebrow: "USER",
+              subtitle: "アカウントを作成します。" },
+            { key: "software", title: "ソフトウェア", eyebrow: "SOFTWARE",
+              subtitle: "追加するソフトウェアと GPU を選びます。" },
+            { key: "summary", title: "確認", eyebrow: "SUMMARY",
+              subtitle: "内容を確認してください。" },
+            { key: "install", title: "インストール", eyebrow: "INSTALL",
+              subtitle: "システムを構築しています…" },
+            { key: "complete", title: "完了", eyebrow: "COMPLETE",
+              subtitle: "おつかれさまでした。" }
+        ]
 
-        property int step: backend.initialStep
+        property string mode: backend.initialMode
+        readonly property var steps: mode === "online" ? onlineSteps : offlineSteps
+        property int step: Math.min(Math.max(0, backend.initialStep), steps.length - 1)
         property bool installStarted: false
 
-        property string mode: "offline"
         property string timezone: "Asia/Tokyo"
         property bool customTimezone: false
         property string customTimezoneText: ""
@@ -69,6 +88,15 @@ ApplicationWindow {
         property bool passwordTouched: false
         property bool userAttempted: false
 
+        property bool plasma: true
+        property bool kdeApps: false
+        property bool tessa: false
+        property bool flatpak: false
+        property bool ssh: false
+        property bool network: true
+        property bool japanese: true
+        property string videoCards: backend.detectedVideoCards
+
         property bool wipeConfirmed: false
         property bool rebootAfter: true
 
@@ -80,6 +108,23 @@ ApplicationWindow {
                 return "";
             return steps[step].key;
         }
+
+        function indexOfKey(key) {
+            for (var i = 0; i < steps.length; ++i) {
+                if (steps[i].key === key)
+                    return i;
+            }
+            return -1;
+        }
+
+        function goToKey(key) {
+            var i = indexOfKey(key);
+            if (i >= 0)
+                go(i);
+        }
+
+        function summaryIndex() { return indexOfKey("summary"); }
+        function installIndex() { return indexOfKey("install"); }
 
         function hostnameOk() {
             return /^[A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?$/.test(hostname.trim());
@@ -104,16 +149,31 @@ ApplicationWindow {
                     && effectiveKeymap.length > 0;
         }
 
+        function softwareOk() {
+            if (!plasma && kdeApps)
+                return false;
+            if (flatpak && !plasma && !tessa)
+                return false;
+            if (japanese && !plasma)
+                return false;
+            if ((plasma || tessa) && videoCards.length === 0)
+                return false;
+            return true;
+        }
+
         function canNext() {
             switch (stepKey()) {
             case "welcome":
-                return true;
+                return mode === "offline"
+                        || (backend.onlineAvailable && backend.networkReady);
             case "locale":
                 return placeOk();
             case "disk":
                 return disk.length > 0;
             case "user":
                 return userOk();
+            case "software":
+                return softwareOk();
             case "summary":
                 return wipeConfirmed;
             case "install":
@@ -140,15 +200,15 @@ ApplicationWindow {
         function go(n) {
             if (n < 0 || n >= steps.length)
                 return;
-            if (step === 5 && n < 5 && !backend.failed)
+            if (stepKey() === "install" && steps[n].key !== "complete" && !backend.failed)
                 return;
-            step = n;
-            if (n === 4)
+            if (steps[n].key === "summary")
                 wipeConfirmed = false;
-            if (n === 5 && !installStarted) {
+            if (steps[n].key === "install" && !installStarted) {
                 installStarted = true;
                 Qt.callLater(function() { app.startInstall(); });
             }
+            step = n;
         }
 
         function next() {
@@ -159,6 +219,11 @@ ApplicationWindow {
                     return;
                 go(step + 1);
                 return;
+            case "software":
+                if (!softwareOk())
+                    return;
+                go(step + 1);
+                return;
             case "summary":
                 if (!wipeConfirmed)
                     return;
@@ -166,7 +231,7 @@ ApplicationWindow {
                 return;
             case "install":
                 if (backend.done)
-                    go(step + 1);
+                    goToKey("complete");
                 else if (backend.failed)
                     backend.quitApplication();
                 return;
@@ -180,12 +245,36 @@ ApplicationWindow {
             go(step + 1);
         }
 
+        function contentText() {
+            if (mode === "offline")
+                return "testing + KDE Plasma 6（Live 環境をコピー）";
+            var parts = ["stable " + backend.stage3Release]
+            if (plasma)
+                parts.push("KDE Plasma 6")
+            if (kdeApps)
+                parts.push("KDE アプリ")
+            if (tessa)
+                parts.push("Tessa")
+            if (flatpak)
+                parts.push("Flatpak")
+            if (japanese)
+                parts.push("日本語入力")
+            if (ssh)
+                parts.push("SSH")
+            if (network)
+                parts.push("NetworkManager + WiFi")
+            if (parts.length === 1)
+                parts.push("最小 CLI")
+            return parts.join(" / ")
+        }
+
         function startInstall() {
             if (!userOk() || !placeOk() || disk.length === 0) {
                 backend.startInstall({});
                 return;
             }
             backend.startInstall({
+                mode: mode,
                 disk: disk,
                 firmware: uefi ? "uefi" : "bios",
                 hostname: hostname.trim(),
@@ -193,8 +282,46 @@ ApplicationWindow {
                 password: password,
                 locale: locale,
                 keymap: effectiveKeymap,
-                timezone: effectiveTimezone
+                timezone: effectiveTimezone,
+                plasma: plasma,
+                kde_apps: kdeApps,
+                tessa: tessa,
+                flatpak: flatpak,
+                ssh: ssh,
+                network: network,
+                japanese: japanese,
+                video_cards: videoCards
             });
+        }
+
+        onModeChanged: {
+            if (step >= steps.length)
+                step = steps.length - 1;
+            if (mode === "offline" && stepKey() === "software")
+                step = summaryIndex();
+        }
+
+        onStepChanged: {
+            if (stepKey() === "software" && videoCards.length === 0)
+                videoCards = backend.detectedVideoCards;
+        }
+
+        onPlasmaChanged: {
+            if (!plasma) {
+                kdeApps = false;
+                japanese = false;
+            }
+            if (!plasma && !tessa)
+                flatpak = false;
+        }
+
+        onTessaChanged: {
+            if (!plasma && !tessa)
+                flatpak = false;
+        }
+
+        Component.onCompleted: {
+            step = Math.min(Math.max(0, backend.initialStep), steps.length - 1);
         }
     }
 
@@ -324,56 +451,64 @@ ApplicationWindow {
                 WelcomeScreen {
                     app: app
                     anchors.fill: parent
-                    enabled: app.step === 0
-                    opacity: app.step === 0 ? 1 : 0
+                    enabled: app.stepKey() === "welcome"
+                    opacity: app.stepKey() === "welcome" ? 1 : 0
                     visible: opacity > 0
                     Behavior on opacity { NumberAnimation { duration: 180 } }
                 }
                 LocaleScreen {
                     app: app
                     anchors.fill: parent
-                    enabled: app.step === 1
-                    opacity: app.step === 1 ? 1 : 0
+                    enabled: app.stepKey() === "locale"
+                    opacity: app.stepKey() === "locale" ? 1 : 0
                     visible: opacity > 0
                     Behavior on opacity { NumberAnimation { duration: 180 } }
                 }
                 DiskScreen {
                     app: app
                     anchors.fill: parent
-                    enabled: app.step === 2
-                    opacity: app.step === 2 ? 1 : 0
+                    enabled: app.stepKey() === "disk"
+                    opacity: app.stepKey() === "disk" ? 1 : 0
                     visible: opacity > 0
                     Behavior on opacity { NumberAnimation { duration: 180 } }
                 }
                 UserScreen {
                     app: app
                     anchors.fill: parent
-                    enabled: app.step === 3
-                    opacity: app.step === 3 ? 1 : 0
+                    enabled: app.stepKey() === "user"
+                    opacity: app.stepKey() === "user" ? 1 : 0
+                    visible: opacity > 0
+                    Behavior on opacity { NumberAnimation { duration: 180 } }
+                }
+                SoftwareScreen {
+                    app: app
+                    anchors.fill: parent
+                    enabled: app.stepKey() === "software"
+                    opacity: app.stepKey() === "software" ? 1 : 0
                     visible: opacity > 0
                     Behavior on opacity { NumberAnimation { duration: 180 } }
                 }
                 SummaryScreen {
                     app: app
                     anchors.fill: parent
-                    enabled: app.step === 4
-                    opacity: app.step === 4 ? 1 : 0
+                    enabled: app.stepKey() === "summary"
+                    opacity: app.stepKey() === "summary" ? 1 : 0
                     visible: opacity > 0
                     Behavior on opacity { NumberAnimation { duration: 180 } }
                 }
                 InstallScreen {
                     app: app
                     anchors.fill: parent
-                    enabled: app.step === 5
-                    opacity: app.step === 5 ? 1 : 0
+                    enabled: app.stepKey() === "install"
+                    opacity: app.stepKey() === "install" ? 1 : 0
                     visible: opacity > 0
                     Behavior on opacity { NumberAnimation { duration: 180 } }
                 }
                 FinishScreen {
                     app: app
                     anchors.fill: parent
-                    enabled: app.step === 6
-                    opacity: app.step === 6 ? 1 : 0
+                    enabled: app.stepKey() === "complete"
+                    opacity: app.stepKey() === "complete" ? 1 : 0
                     visible: opacity > 0
                     Behavior on opacity { NumberAnimation { duration: 180 } }
                 }
@@ -407,12 +542,15 @@ ApplicationWindow {
 
                     ZButton {
                         text: "キャンセル"
-                        visible: app.step < 5
+                        visible: app.stepKey() !== "install"
+                                 && app.stepKey() !== "complete"
                         onClicked: modal.opened = true
                     }
                     ZButton {
                         text: "戻る"
-                        visible: app.step > 0 && app.step < 5
+                        visible: app.step > 0
+                                 && app.stepKey() !== "install"
+                                 && app.stepKey() !== "complete"
                         onClicked: app.go(app.step - 1)
                     }
                 }
@@ -423,8 +561,9 @@ ApplicationWindow {
                     anchors.verticalCenter: parent.verticalCenter
                     text: app.nextLabel()
                     primary: true
-                    enabled: app.step === 5 ? (backend.done || backend.failed)
-                           : app.canNext()
+                    enabled: app.stepKey() === "install"
+                             ? (backend.done || backend.failed)
+                             : app.canNext()
                     onClicked: app.next()
                 }
             }
@@ -438,7 +577,7 @@ ApplicationWindow {
     }
 
     Component.onCompleted: {
-        if (app.step === 5 && !app.installStarted) {
+        if (app.stepKey() === "install" && !app.installStarted) {
             if (backend.demo) {
                 // A screenshot/demo run may start directly on the install
                 // page; it never passed through the user page.

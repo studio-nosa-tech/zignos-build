@@ -5,6 +5,13 @@ set -e
 ROOT=/var/tmp/desktop-live/root
 # Host account to strip from the image (set SOURCE_USER for your build host).
 SOURCE_USER=${SOURCE_USER:-zignos}
+# Release identity shown by the Live session and used by the GUI fallback.
+LIVE_RELEASE=${LIVE_RELEASE:-2026.11.29}
+# The release manifest that describes the stage3 to download in online mode.
+# Point this at zignos-stage3-*.release.json when building a new ISO.
+ONLINE_RELEASE_JSON=${ONLINE_RELEASE_JSON:-}
+# Build the WiFi UI/firmware payload. WITH_WIFI=0 produces a wired-only ISO.
+WITH_WIFI=${WITH_WIFI:-1}
 # Extra strings to scan for (username, hostname, IP prefix, secrets).
 # Set this in the environment; do not commit local values.
 LIVE_SANITIZE_PATTERNS=${LIVE_SANITIZE_PATTERNS:-}
@@ -34,12 +41,12 @@ echo "$MID" > "$ROOT/etc/machine-id"
 mkdir -p "$ROOT/var/lib/dbus"
 echo "$MID" > "$ROOT/var/lib/dbus/machine-id"
 
-cat > "$ROOT/etc/os-release" <<'EOF'
+cat > "$ROOT/etc/os-release" <<EOF
 NAME="ZIGNOS"
-PRETTY_NAME="ZIGNOS 2026.11.29 Live"
+PRETTY_NAME="ZIGNOS $LIVE_RELEASE Live"
 ID=zignos
-VERSION_ID="2026.11.29"
-VERSION="2026.11.29 (live)"
+VERSION_ID="$LIVE_RELEASE"
+VERSION="$LIVE_RELEASE (live)"
 VERSION_CODENAME=stable
 ANSI_COLOR="38;2;124;92;255"
 HOME_URL="https://studio-nosa-tech.github.io/"
@@ -47,14 +54,16 @@ BUG_REPORT_URL="https://github.com/studio-nosa-tech/zignos/issues"
 LOGO=zignos
 VARIANT_ID=live
 EOF
-cat > "$ROOT/etc/zignos-release" <<'EOF'
+cat > "$ROOT/etc/zignos-release" <<EOF
 NAME="ZIGNOS"
-PRETTY_NAME="ZIGNOS 2026.11.29 Live"
+PRETTY_NAME="ZIGNOS $LIVE_RELEASE Live"
 ID=zignos
+VERSION_ID="$LIVE_RELEASE"
+VERSION_CODENAME=stable
 VARIANT_ID=live
 EOF
-cat > "$ROOT/etc/motd" <<'EOF'
-Welcome to ZIGNOS Live (2026.11.29)
+cat > "$ROOT/etc/motd" <<EOF
+Welcome to ZIGNOS Live ($LIVE_RELEASE)
 
 This is a live desktop environment. The system runs from a read-only
 squashfs image with a writable tmpfs overlay; changes are lost on reboot.
@@ -66,6 +75,55 @@ squashfs image with a writable tmpfs overlay; changes are lost on reboot.
 
 Documentation: https://studio-nosa-tech.github.io/docs/
 EOF
+
+# Online-install metadata. The GUI reads this file to decide whether the
+# online card is available and to show the stage3 release/size. The engine
+# downloads this exact stage3 and uses its bundled stable recipes.
+ONLINE_CONF="$ROOT/etc/zignos-online.conf"
+if [ -n "$ONLINE_RELEASE_JSON" ] && [ -f "$ONLINE_RELEASE_JSON" ]; then
+	command -v python3 >/dev/null 2>&1 ||
+		die "python3 is required to read ONLINE_RELEASE_JSON"
+	python3 - "$ONLINE_RELEASE_JSON" "$ONLINE_CONF" <<'PY'
+import json
+import sys
+
+src, dst = sys.argv[1], sys.argv[2]
+with open(src, encoding="utf-8") as fh:
+    manifest = json.load(fh)
+release = manifest["release"]
+stage3 = manifest["stage3"]
+filename = stage3["filename"]
+sha = stage3["sha256"]
+size = stage3.get("size", 0)
+if len(sha) != 64:
+    raise SystemExit("stage3.sha256 is not a SHA-256 hex digest")
+url = ("https://github.com/studio-nosa-tech/zignos-recipes/releases/"
+       "download/%s/%s" % (release, filename))
+with open(dst, "w", encoding="utf-8") as fh:
+    fh.write("ONLINE_RELEASE=%s\n" % release)
+    fh.write("ONLINE_CHANNEL=stable\n")
+    fh.write("STAGE3_URL=%s\n" % url)
+    fh.write("STAGE3_SHA256=%s\n" % sha)
+    fh.write("STAGE3_SIZE=%s\n" % size)
+PY
+	chmod 0644 "$ONLINE_CONF"
+	log "online install metadata: $(sed -n 's/^ONLINE_RELEASE=//p' "$ONLINE_CONF")"
+elif [ "$LIVE_RELEASE" = "2026.11.29" ]; then
+	cat > "$ONLINE_CONF" <<'EOF'
+ONLINE_RELEASE=2026.11.29
+ONLINE_CHANNEL=stable
+STAGE3_URL=https://github.com/studio-nosa-tech/zignos-recipes/releases/download/2026.11.29/zignos-stage3-20261129-r22-x86_64.tar.xz
+STAGE3_SHA256=92b598f4d65a34ea89ddd2710a13d827b2a9c00a5dbbabb96320373e417a5166
+STAGE3_SIZE=1117734792
+EOF
+	chmod 0644 "$ONLINE_CONF"
+	log "online install metadata: built-in 2026.11.29 fallback"
+else
+	: > "$ONLINE_CONF"
+	chmod 0644 "$ONLINE_CONF"
+	echo "sanitize-desktop: no ONLINE_RELEASE_JSON; online install is disabled" >&2
+fi
+
 cat > "$ROOT/etc/conf.d/hostname" <<'EOF'
 hostname="zignos-live"
 EOF
@@ -127,6 +185,31 @@ GUI_BIN="$BUILD/gui/build/zignos-installer-gui"
 install -Dm 0755 "$GUI_BIN" "$ROOT/usr/bin/zignos-installer-gui"
 install -Dm 0644 "$BUILD/gui/fonts/OFL.txt" \
 	"$ROOT/usr/share/licenses/zignos-installer-gui/OFL.txt"
+install -m 0755 "$BUILD/zignos-wifi-connect" \
+	"$ROOT/usr/sbin/zignos-wifi-connect"
+
+# Online mode needs nmcli/wpa_supplicant/iw for the in-installer WiFi UI,
+# curl/tar/xz for the stage3 download, and the network stack itself. These
+# are present on the documented Testing desktop but are not part of a
+# package list, so fail early instead of shipping a broken WiFi button.
+find_tool() {
+	for p in "$@"; do
+		[ -x "$ROOT/$p" ] && return 0
+	done
+	return 1
+}
+if [ "$WITH_WIFI" = 1 ]; then
+	find_tool usr/bin/nmcli usr/sbin/nmcli ||
+		die "nmcli is missing; install networkmanager on the build host"
+	find_tool usr/sbin/wpa_supplicant usr/bin/wpa_supplicant ||
+		die "wpa_supplicant is missing; install networkmanager-wifi on the build host"
+	find_tool usr/sbin/iw usr/bin/iw ||
+		die "iw is missing; install networkmanager-wifi on the build host"
+fi
+for p in usr/bin/curl usr/bin/tar usr/bin/xz; do
+	[ -x "$ROOT/$p" ] || die "$p is missing on the build host"
+done
+
 mkdir -p "$ROOT/home/live/Desktop"
 # Older builds put the TUI launcher on the desktop; the GUI replaces it.
 rm -f "$ROOT/home/live/Desktop/zignos-installer.desktop"

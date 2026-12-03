@@ -6,7 +6,7 @@ Item {
     property string label: ""
     property string value: ""
     width: parent ? parent.width : 0
-    height: 26
+    height: visible ? 26 : 0
 
     Text {
         x: 0

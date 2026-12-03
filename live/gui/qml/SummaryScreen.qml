@@ -11,7 +11,9 @@ Item {
 
         SummaryRow {
             label: "インストール方法"
-            value: "オフライン（Live 環境をコピー）"
+            value: root.app.mode === "online"
+                   ? "オンライン（stable stage3 + ソースビルド）"
+                   : "オフライン（Live 環境をコピー）"
         }
         SummaryRow {
             label: "インストール先"
@@ -23,7 +25,19 @@ Item {
         }
         SummaryRow {
             label: "インストール内容"
-            value: "testing + KDE Plasma 6（Live 環境をコピー）"
+            value: root.app.contentText()
+        }
+        SummaryRow {
+            visible: root.app.mode === "online"
+            label: "stage3"
+            value: backend.stage3Release + " · "
+                   + Math.round(backend.stage3Size / 1048576) + " MiB"
+        }
+        SummaryRow {
+            visible: root.app.mode === "online"
+                   && (root.app.plasma || root.app.tessa)
+            label: "GPU"
+            value: root.app.videoCards
         }
         SummaryRow {
             label: "ホスト名"

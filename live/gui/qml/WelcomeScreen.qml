@@ -74,18 +74,21 @@ Item {
                 width: (parent.width - 10) / 2
                 height: 58
                 title: "オンライン"
-                subtitle: "時間がかかる · ソフトウェアを選択できる"
-                tag: "準備中"
-                locked: true
-                selected: false
+                subtitle: "stage3 から stable をビルド"
+                tag: backend.onlineAvailable ? "stable" : "利用不可"
+                locked: !backend.onlineAvailable
+                selected: root.app.mode === "online"
+                onClicked: root.app.mode = "online"
             }
         }
 
         Text {
             width: parent.width
             topPadding: 4
-            text: "Live メディアの Testing + KDE Plasma 環境をそのままディスクへコピーします。"
-                  + "ビルドなしで短時間で終わります。追加ソフトは再起動後に zpkg で入れられます。オンラインインストールは現在準備中です。"
+            text: root.app.mode === "online"
+                  ? "stable stage3 を取得し、選択したソフトウェアをソースからビルドします。Plasma は 8〜15 時間かかる場合があります。"
+                  : "Live メディアの Testing + KDE Plasma 環境をそのままディスクへコピーします。"
+                    + "ビルドなしで短時間で終わります。追加ソフトは再起動後に zpkg で入れられます。"
             color: Theme.mut
             font.family: Theme.sans
             font.pixelSize: 10
@@ -121,18 +124,54 @@ Item {
                 interactive: false
             }
             ZChip {
-                text: backend.networkUp ? "\u2713 ネットワーク" : "\u2713 オフライン"
+                text: backend.networkReady ? "✓ ネットワーク"
+                      : backend.networkChecking ? "… 確認中"
+                      : "✓ オフライン"
                 interactive: false
+            }
+        }
+
+        Row {
+            width: parent.width
+            topPadding: 6
+            spacing: 8
+
+            ZButton {
+                id: wifiButton
+                text: backend.networkReady ? "ネットワーク確認済み"
+                                           : "WiFi / ネットワーク"
+                primary: root.app.mode === "online" && !backend.networkReady
+                enabled: backend.wifiAvailable || !backend.networkReady
+                onClicked: wifiDialog.opened = true
+            }
+            Text {
+                width: parent.width - wifiButton.width - parent.spacing - 8
+                anchors.verticalCenter: parent.verticalCenter
+                text: backend.networkChecking ? "接続を確認しています…"
+                      : backend.networkError.length > 0 ? backend.networkError
+                      : backend.networkReady ? "" : "オンラインにはネットワークが必要です"
+                color: Theme.mut
+                font.family: Theme.sans
+                font.pixelSize: 10
+                wrapMode: Text.WordWrap
             }
         }
 
         Text {
             width: parent.width
-            topPadding: 6
-            text: "要件: UEFI / RAM 8 GB / 空き 120 GB / ネットワーク。"
+            topPadding: 4
+            text: root.app.mode === "online"
+                  ? "要件: stable stage3 / ネットワーク / 20 GB 以上（Plasma は 40 GB 以上）"
+                  : "要件: UEFI / RAM 8 GB / 空き 120 GB / ネットワーク。"
             color: Theme.mut
             font.family: Theme.sans
             font.pixelSize: 10
         }
+    }
+
+    ZWifiDialog {
+        id: wifiDialog
+        app: root.app
+        anchors.fill: parent
     }
 }

@@ -17,9 +17,9 @@ ZIGNOS の bootstrap・イメージ/ stage3 作成・起動テストのスクリ
 | `make-image.sh` | 起動可能イメージ(BIOS/MBR、`UEFI=1` で GPT+ESP)。選択チャンネルだけ同梱 | build VM 上で root |
 | `make-seed.sh` | 実行中システムのフル seed tarball(開発者向け) | root |
 | `make-stage3.sh` | **stage3 tarball**(base.list の依存クロージャ − linux/grub = 67 パッケージ)。選択チャンネルだけ同梱し、`/etc/zpkg/make.conf` に CHANNEL を書く。`/etc/zpkg/sync.conf` は既定の GitHub レシピリポジトリを指す | root |
-| `zignos-install.sh` | 実行中システムを別ディスクへインストール(BIOS/UEFI 自動判定または `ZIGNOS_FIRMWARE` 指定、Live ISO からは live 専用設定を除去、efibootmgr があれば NVRAM 登録) | 実行中 ZIGNOS 内で root |
+| `zignos-install.sh` | 実行中システムを別ディスクへインストール(BIOS/UEFI 自動判定または `ZIGNOS_FIRMWARE` 指定、Live ISO からは live 専用設定を除去、efibootmgr があれば NVRAM 登録)。`--online` で `/etc/zignos-online.conf` の stable stage3 を取得し、stage3 同梱レシピから `ZIGNOS_PACKAGES` をビルド | 実行中 ZIGNOS 内で root |
 | `zignos-installer.sh` | whiptail による TUI フロントエンド。ディスク・ファームウェア・ホスト名・ユーザー・ロケール・キーマップ・タイムゾーンを対話設定して `zignos-install --yes` を実行(`--auto` は環境変数で非対話)。インストール中は **進捗ゲージ**(コピー済み容量/推定総量のバーとパーセント)を表示。Live ISO の `/usr/sbin/zignos-installer` とアプリメニューの TUI フォールバック | Live ISO 内で root |
-| `live/gui/` | Qt 6 / QML の GUI インストーラ。テスト済み Live デスクトップをコピーする 7 ステップのオフライン UI。`gui/build.sh` でビルドし、`sanitize-desktop.sh` が Live に導入する。root ヘルパーは `live/zignos-gui-install` | build VM 上でユーザー (ビルド) |
+| `live/gui/` | Qt 6 / QML の GUI インストーラ。Live デスクトップをコピーするオフライン UI と、stable stage3 + 選択パッケージをソースビルドするオンライン UI(ソフト選択・GPU・WiFi)。`gui/build.sh` でビルドし、`sanitize-desktop.sh` が Live に導入する。root ヘルパーは `live/zignos-gui-install` / `live/zignos-wifi-connect` | build VM 上でユーザー (ビルド) |
 | `live/` | デスクトップ Live ISO のビルド一式。stage/sanitize → squashfs/initramfs → BIOS/UEFI El Torito → ハイブリッド(USB)ISO。詳細は `live/README.md` | build VM 上で root |
 | `zignos-enter.sh` | private mount namespace で展開先に vfs をマウントして chroot(seed/stage3 用)。bwrap の pivot_root が動く | root |
 | `qemu-test.sh` | QEMU 起動チェック(`check`。`UEFI=1` で OVMF)。結果を manifest 用 JSON に記録 | build VM 上 |
@@ -99,7 +99,8 @@ stage3 をビルドする前に、ビルドルートの `/usr/share/zignos/recip
 xorriso の `-isohybrid-mbr` + `-isohybrid-gpt-basdat` で作成する(手順・環境変数・
 QEMU での USB 検証は `live/README.md`)。GUI は `live/gui/build.sh` でビルドし、
 `sanitize-desktop.sh` が Live のデスクトップとメニューへ導入する(オフライン=
-Testing + KDE Plasma のコピー)。TUI はメニューのフォールバックとして残る。
+Testing + KDE Plasma のコピー、オンライン=stable stage3 + ソフト選択/ソース
+ビルド)。TUI はメニューのフォールバックとして残る。
 同梱の `zignos-install` / `zignos-installer` はリポジトリ直下の
 `zignos-install.sh` / `zignos-installer.sh` と同期させる。
 

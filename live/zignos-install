@@ -4,7 +4,12 @@
 # ZIGNOS as root.
 #
 # Usage:
-#   zignos-install [--yes] /dev/sdX|/dev/nvme0n1|/dev/mmcblk0
+#   zignos-install [--yes] [--online] /dev/sdX|/dev/nvme0n1|/dev/mmcblk0
+#
+# With --online, download the stage3 described by /etc/zignos-online.conf,
+# verify its SHA-256, extract it to the target and build ZIGNOS_PACKAGES
+# with the stage3's bundled stable recipes. No partition is touched until
+# the download and checksum succeed.
 #
 # The target may be SATA/USB (sd*), virtio (vd*), NVMe (nvme*n*) or
 # eMMC/SD (mmcblk*). The partition name separator ("p" for nvme/mmcblk)
@@ -29,20 +34,98 @@
 #   ZIGNOS_LOCALE                    LANG (default: en_US.UTF-8)
 #   ZIGNOS_KEYMAP                    console keymap (default: us)
 #   ZIGNOS_TIMEZONE                  zoneinfo name (default: UTC)
+# Online overrides:
+#   ZIGNOS_ONLINE=1                  take the online path without --online
+#   ZIGNOS_PACKAGES="linux grub ..." packages to build in the target
+#   ZIGNOS_VIDEO_CARDS="iris"        Mesa VIDEO_CARDS for the target
+#   ZIGNOS_MIN_GIB=20                minimum target disk size
+#   ZIGNOS_SSH=1                     enable sshd in the target
+#   ZIGNOS_JAPANESE=1                install fcitx5/Mozc and IM variables
+#   ZIGNOS_ONLINE_CONF=/etc/zignos-online.conf
 
 set -euo pipefail
 
 YES=0
-if [ "${1:-}" = "--yes" ]; then
-	YES=1
-	shift
-fi
-DISK="${1:-}"
+ONLINE=${ZIGNOS_ONLINE:-0}
+DISK=""
 
 log() { printf '\n== %s\n' "$*"; }
 die() { echo "zignos-install: $*" >&2; exit 1; }
 # Progress marker for the GUI helper (/run/zignos-gui/status).
 phase() { printf '%s\n' "$1" > /run/zignos-install.phase; }
+
+ONLINE_CONF=${ZIGNOS_ONLINE_CONF:-/etc/zignos-online.conf}
+STAGE3_CACHE=${ZIGNOS_STAGE3_CACHE:-/var/tmp/zignos-stage3.tar.xz}
+PROGRESS_FILE=/run/zignos-install.progress
+INSTALL_LOG=${ZIGNOS_INSTALL_LOG:-/var/log/zignos-install.log}
+
+# Mount state is global so the EXIT trap can always clean up, even when a
+# long package build fails halfway through an online install.
+MNT=""
+TARGET_MOUNTED=0
+DEV_MOUNTED=0
+PROC_MOUNTED=0
+SYS_MOUNTED=0
+RUN_MOUNTED=0
+ESP_MOUNTED=0
+
+cleanup() {
+	rc=$?
+	trap - EXIT INT TERM
+	set +e
+	[ "$DEV_MOUNTED" = 1 ] && umount -R "$MNT/dev" 2>/dev/null
+	[ "$PROC_MOUNTED" = 1 ] && umount "$MNT/proc" 2>/dev/null
+	[ "$SYS_MOUNTED" = 1 ] && umount -R "$MNT/sys" 2>/dev/null
+	[ "$RUN_MOUNTED" = 1 ] && umount -R "$MNT/run" 2>/dev/null
+	[ "$ESP_MOUNTED" = 1 ] && umount "$MNT/boot/efi" 2>/dev/null
+	[ "$TARGET_MOUNTED" = 1 ] && umount "$MNT" 2>/dev/null
+	[ -n "$MNT" ] && rmdir "$MNT" 2>/dev/null
+	exit "$rc"
+}
+trap cleanup EXIT INT TERM
+
+# progress <percent> <message>. The GUI helper copies percent/copied/total and
+# message into /run/zignos-gui/status. Keep the file readable by the live user.
+PROGRESS_COPIED=0
+PROGRESS_TOTAL=0
+progress() {
+	pct=$1
+	shift
+	msg=$*
+	tmp="$PROGRESS_FILE.tmp.$$"
+	{
+		printf 'percent=%s\n' "$pct"
+		printf 'copied=%s\n' "$PROGRESS_COPIED"
+		printf 'total=%s\n' "$PROGRESS_TOTAL"
+		printf 'message=%s\n' "$msg"
+	} >"$tmp" 2>/dev/null || return 0
+	chmod 0644 "$tmp" 2>/dev/null || true
+	mv "$tmp" "$PROGRESS_FILE" 2>/dev/null || true
+}
+
+while [ "$#" -gt 0 ]; do
+	case "$1" in
+		--yes) YES=1; shift ;;
+		--online) ONLINE=1; shift ;;
+		-h|--help)
+			cat <<'EOF'
+usage: zignos-install [--yes] [--online] /dev/sdX|/dev/nvme0n1|/dev/mmcblk0
+
+  --yes     do not ask for confirmation
+  --online  download the release stage3 and build the selected packages
+            (uses /etc/zignos-online.conf and ZIGNOS_PACKAGES)
+EOF
+			exit 0
+			;;
+		-*) die "unknown option: $1" ;;
+		*)
+			[ -z "$DISK" ] || die "unexpected argument: $1"
+			DISK=$1
+			shift
+			;;
+	esac
+done
+
 
 # merge_dir <src> <dst>: copy entries that are missing from dst (usr
 # wins on duplicates; this also avoids cp's "same file" error on identical
@@ -58,6 +141,238 @@ merge_dir() {
 		cp -a "$f" "$2/"
 	done
 }
+
+load_online_conf() {
+	[ -f "$ONLINE_CONF" ] || die "missing online release metadata: $ONLINE_CONF"
+	# The file is generated at ISO build time and contains only KEY=value
+	# lines. Source it so URLs with '=' in a query string still work.
+	# shellcheck disable=SC1090
+	. "$ONLINE_CONF"
+	ONLINE_RELEASE=${ONLINE_RELEASE:-}
+	ONLINE_CHANNEL=${ONLINE_CHANNEL:-stable}
+	STAGE3_URL=${ZIGNOS_STAGE3_URL:-${STAGE3_URL:-}}
+	STAGE3_SHA256=${ZIGNOS_STAGE3_SHA256:-${STAGE3_SHA256:-}}
+	STAGE3_SIZE=${ZIGNOS_STAGE3_SIZE:-${STAGE3_SIZE:-0}}
+	[ -n "$ONLINE_RELEASE" ] || die "online metadata has no ONLINE_RELEASE"
+	[ -n "$STAGE3_URL" ] || die "online metadata has no STAGE3_URL"
+	[ -n "$STAGE3_SHA256" ] || die "online metadata has no STAGE3_SHA256"
+}
+
+download_stage3() {
+	command -v curl >/dev/null 2>&1 || die "curl is required for online install"
+	command -v sha256sum >/dev/null 2>&1 || die "sha256sum is required for online install"
+
+	if [ -f "$STAGE3_CACHE" ]; then
+		sum=$(sha256sum "$STAGE3_CACHE" | awk '{print $1}')
+		if [ "$sum" = "$STAGE3_SHA256" ]; then
+			PROGRESS_COPIED=$(stat -c %s "$STAGE3_CACHE" 2>/dev/null || echo 0)
+			PROGRESS_TOTAL=$PROGRESS_COPIED
+			progress 14 "stage3 はダウンロード済みです"
+			return 0
+		fi
+		log "discarding a cached stage3 with a wrong checksum"
+		rm -f "$STAGE3_CACHE"
+	fi
+
+	total=$STAGE3_SIZE
+	case "$total" in ''|*[!0-9]*) total=0 ;; esac
+	if [ "$total" -le 0 ]; then
+		total=$(curl -fsIL --max-time 20 "$STAGE3_URL" 2>/dev/null |
+			awk 'tolower($1) == "content-length:" { v = $2 } END { print v + 0 }')
+	fi
+
+	# The Live root has an 8 GB RAM requirement and stage3 is ~1.1 GB;
+	# keeping the download in /var/tmp (tmpfs) is acceptable and means the
+	# target disk is not touched when the network fails.
+	avail=$(df -B1 /var/tmp | tail -n1 | awk '{print $4}')
+	case "$avail" in ''|*[!0-9]*) avail=0 ;; esac
+	if [ "$avail" -gt 0 ] && [ "$total" -gt 0 ]; then
+		[ "$avail" -gt $((total + 134217728)) ] ||
+			die "not enough memory-backed space for the stage3 download (need about $((total / 1048576)) MiB)"
+	fi
+
+	PROGRESS_COPIED=0
+	PROGRESS_TOTAL=$total
+	progress 2 "stage3 をダウンロードしています…"
+	log "downloading $STAGE3_URL"
+
+	curl -fsSL --retry 3 --connect-timeout 20 -o "$STAGE3_CACHE" "$STAGE3_URL" &
+	dlpid=$!
+	while kill -0 "$dlpid" 2>/dev/null; do
+		size=0
+		[ -f "$STAGE3_CACHE" ] && size=$(stat -c %s "$STAGE3_CACHE" 2>/dev/null || echo 0)
+		PROGRESS_COPIED=$size
+		if [ "$total" -gt 0 ]; then
+			pct=$((2 + size * 12 / total))
+			[ "$pct" -gt 14 ] && pct=14
+			progress "$pct" "stage3 をダウンロード中… ($((size / 1048576)) / $((total / 1048576)) MB)"
+		else
+			progress 6 "stage3 をダウンロード中… ($((size / 1048576)) MB)"
+		fi
+		sleep 1
+	done
+	if ! wait "$dlpid"; then
+		rm -f "$STAGE3_CACHE"
+		die "stage3 のダウンロードに失敗しました"
+	fi
+
+	size=$(stat -c %s "$STAGE3_CACHE" 2>/dev/null || echo 0)
+	sum=$(sha256sum "$STAGE3_CACHE" | awk '{print $1}')
+	if [ "$sum" != "$STAGE3_SHA256" ]; then
+		rm -f "$STAGE3_CACHE"
+		die "stage3 の SHA-256 が一致しません (expected $STAGE3_SHA256, got $sum)"
+	fi
+	PROGRESS_COPIED=$size
+	PROGRESS_TOTAL=$size
+	progress 14 "stage3 の検証が完了しました"
+	log "stage3 verified ($((size / 1048576)) MiB)"
+}
+
+mount_target_vfs() {
+	[ "$DEV_MOUNTED" = 1 ] && return 0
+	mkdir -p "$mnt"/{dev,proc,sys,run}
+	mount --rbind /dev "$mnt/dev"
+	mount --make-rslave "$mnt/dev"
+	DEV_MOUNTED=1
+	mount -t proc proc "$mnt/proc"
+	PROC_MOUNTED=1
+	mount --rbind /sys "$mnt/sys"
+	mount --make-rslave "$mnt/sys"
+	SYS_MOUNTED=1
+	mount --rbind /run "$mnt/run"
+	mount --make-rslave "$mnt/run"
+	RUN_MOUNTED=1
+}
+
+umount_target_vfs() {
+	set +e
+	[ "$RUN_MOUNTED" = 1 ] && umount -R "$mnt/run" 2>/dev/null
+	[ "$SYS_MOUNTED" = 1 ] && umount -R "$mnt/sys" 2>/dev/null
+	[ "$PROC_MOUNTED" = 1 ] && umount "$mnt/proc" 2>/dev/null
+	[ "$DEV_MOUNTED" = 1 ] && umount -R "$mnt/dev" 2>/dev/null
+	set -e
+	RUN_MOUNTED=0
+	SYS_MOUNTED=0
+	PROC_MOUNTED=0
+	DEV_MOUNTED=0
+}
+
+# extract_stage3 <mountpoint>. The tarball is removed after extraction so a
+# failed package build does not need to re-download it on a retry.
+extract_stage3() {
+	phase extract
+	PROGRESS_COPIED=0
+	PROGRESS_TOTAL=0
+	progress 15 "stage3 を展開しています…"
+	log "extracting $STAGE3_CACHE"
+	tar -xpf "$STAGE3_CACHE" -C "$mnt" || die "stage3 の展開に失敗しました"
+	rm -f "$STAGE3_CACHE"
+	[ -x "$mnt/usr/bin/zpkg" ] || die "stage3 does not contain /usr/bin/zpkg"
+	[ -d "$mnt/usr/share/zignos/recipes/stable" ] ||
+		die "stage3 does not contain the stable recipe tree"
+	progress 20 "stage3 を展開しました"
+}
+
+# install_online_packages <mountpoint>. Runs the source build inside the
+# target chroot. Progress is derived from the plan's "Total: N packages" and
+# the ">>> Built" lines in the shared install log.
+install_online_packages() {
+	packages=${ZIGNOS_PACKAGES:-linux grub doas}
+	for p in $packages; do
+		case "$p" in
+			''|*[!a-zA-Z0-9+_.-]*) die "invalid package name in ZIGNOS_PACKAGES: $p" ;;
+		esac
+	done
+	case " $packages " in *" linux "*) ;; *) packages="linux $packages" ;; esac
+	case " $packages " in *" grub "*) ;; *) packages="$packages grub" ;; esac
+	case " $packages " in *" doas "*) ;; *) packages="$packages doas" ;; esac
+
+	mkdir -p "$mnt/etc/zpkg"
+	cat > "$mnt/etc/zpkg/make.conf" <<EOF
+# zpkg build options (written by the ZIGNOS online installer)
+CHANNEL=${ONLINE_CHANNEL:-stable}
+CFLAGS="-O2 -pipe"
+MAKEOPTS="-j$(nproc)"
+EOF
+	case "${ZIGNOS_VIDEO_CARDS:-}" in
+		'') ;;
+		*) printf 'VIDEO_CARDS="%s"\n' "$ZIGNOS_VIDEO_CARDS" >> "$mnt/etc/zpkg/make.conf" ;;
+	esac
+	touch "$mnt/etc/zpkg/package.use"
+	sed -i '/^grub[[:space:]]/d' "$mnt/etc/zpkg/package.use"
+	printf 'grub %s\n' "$([ "$UEFI" = 1 ] && echo uefi || echo bios)" >> "$mnt/etc/zpkg/package.use"
+	if [ "${ZIGNOS_JAPANESE:-0}" = 1 ]; then
+		sed -i '/^mozc[[:space:]]/d' "$mnt/etc/zpkg/package.use"
+		printf 'mozc fcitx5\n' >> "$mnt/etc/zpkg/package.use"
+	fi
+
+	if [ -f /etc/resolv.conf ]; then
+		cp /etc/resolv.conf "$mnt/etc/resolv.conf" 2>/dev/null || true
+	fi
+	[ -s "$mnt/etc/resolv.conf" ] ||
+		printf 'nameserver 1.1.1.1\nnameserver 8.8.8.8\n' > "$mnt/etc/resolv.conf"
+
+	mount_target_vfs
+	phase packages
+	PROGRESS_COPIED=0
+	PROGRESS_TOTAL=0
+	progress 22 "パッケージの依存関係を解決しています…"
+	log "installing packages: $packages"
+
+	plan=/run/zignos-install.plan
+	# shellcheck disable=SC2086
+	chroot "$mnt" env -u ZPKG_REPOS -u ZPKG_VIDEO_CARDS ZPKG_ROOT=/ \
+		ZPKG_CHANNEL="${ONLINE_CHANNEL:-stable}" HOME=/root \
+		PATH=/usr/sbin:/usr/bin:/sbin:/bin \
+		/usr/bin/zpkg install -p $packages >"$plan" 2>&1 || {
+			cat "$plan" >&2
+			die "package resolution failed"
+		}
+	total=$(sed -n 's/^Total: \([0-9][0-9]*\).*/\1/p' "$plan" | tail -n1)
+	case "$total" in ''|*[!0-9]*) total=0 ;; esac
+	cat "$plan" >>"$INSTALL_LOG"
+	rm -f "$plan"
+	PROGRESS_TOTAL=$total
+
+	# shellcheck disable=SC2086
+	chroot "$mnt" env -u ZPKG_REPOS -u ZPKG_VIDEO_CARDS ZPKG_ROOT=/ \
+		ZPKG_CHANNEL="${ONLINE_CHANNEL:-stable}" HOME=/root \
+		PATH=/usr/sbin:/usr/bin:/sbin:/bin \
+		/usr/bin/zpkg install $packages >>"$INSTALL_LOG" 2>&1 &
+	buildpid=$!
+	built=0
+	while kill -0 "$buildpid" 2>/dev/null; do
+		built=$(grep -c '^>>> Built ' "$INSTALL_LOG" 2>/dev/null || true)
+		PROGRESS_COPIED=$built
+		if [ "$total" -gt 0 ]; then
+			pct=$((22 + built * 60 / total))
+			[ "$pct" -gt 82 ] && pct=82
+		else
+			pct=40
+		fi
+		msg=$(grep '^>>> Building ' "$INSTALL_LOG" 2>/dev/null | tail -n1 |
+			sed 's/^>>> Building //')
+		[ -n "$msg" ] || msg="パッケージをビルドしています…"
+		progress "$pct" "$msg"
+		sleep 1
+	done
+	if ! wait "$buildpid"; then
+		die "package installation failed (see $INSTALL_LOG)"
+	fi
+	PROGRESS_COPIED=$total
+	progress 84 "パッケージのインストールが完了しました"
+
+	[ -f "$mnt/boot/vmlinuz" ] || die "linux did not install /boot/vmlinuz"
+	[ -f "$mnt/boot/initramfs.img" ] || die "linux did not install /boot/initramfs.img"
+	if [ "$UEFI" = 1 ]; then
+		[ -d "$mnt/usr/lib/grub/x86_64-efi" ] ||
+			die "grub did not install the x86_64-efi platform"
+	else
+		[ -d "$mnt/usr/lib/grub/i386-pc" ] ||
+			die "grub did not install the i386-pc platform"
+	fi
+}
+
 
 main() {
 	[ "$(id -u)" = 0 ] || die "run as root"
@@ -125,6 +440,30 @@ main() {
 			die "grub has no i386-pc platform (zpkg use --package grub bios && zpkg install -f grub)"
 	fi
 
+	if [ "$ONLINE" = 1 ]; then
+		phase download
+		load_online_conf
+		command -v curl >/dev/null 2>&1 || die "curl is required for online install"
+		command -v tar >/dev/null 2>&1 || die "tar is required for online install"
+		disksize=$(blockdev --getsize64 "$DISK" 2>/dev/null ||
+			lsblk -b -dno SIZE "$DISK" 2>/dev/null || echo 0)
+		case "$disksize" in ''|*[!0-9]*) disksize=0 ;; esac
+		mingib=${ZIGNOS_MIN_GIB:-20}
+		case "$mingib" in ''|*[!0-9]*) mingib=20 ;; esac
+		if [ "$disksize" -gt 0 ]; then
+			[ "$disksize" -ge $((mingib * 1073741824)) ] ||
+				die "$DISK is too small for the selected software (need at least ${mingib} GiB)"
+		fi
+		if command -v chronyd >/dev/null 2>&1; then
+			timeout 20 chronyd -q >/dev/null 2>&1 || true
+		fi
+		curl -fsIL --max-time 20 "$STAGE3_URL" >/dev/null 2>&1 ||
+			die "cannot reach $STAGE3_URL (connect to the network first)"
+		# Download and verify before touching the target disk: a network or
+		# checksum failure must not leave the user with a wiped machine.
+		download_stage3
+	fi
+
 	rm -f /run/zignos-install.phase
 	phase disk
 	log "Installing ZIGNOS onto $DISK — ALL DATA ON IT WILL BE DESTROYED"
@@ -178,68 +517,76 @@ SFDISK
 
 	local mnt
 	mnt=$(mktemp -d)
+	MNT=$mnt
 	mount "$part" "$mnt"
+	TARGET_MOUNTED=1
 	if [ "$UEFI" = 1 ]; then
 		mkdir -p "$mnt/boot/efi"
 		mount "$esp" "$mnt/boot/efi"
+		ESP_MOUNTED=1
 	fi
 
-	phase copy
-	log "copying the running system"
-	# Progress files for the TUI gauge: the target mount point and an
-	# estimate of the number of bytes to copy. The estimate uses the same
-	# exclusions as the tar below (du takes paths, tar takes ./paths).
-	printf '%s\n' "$mnt" > /run/zignos-install.mnt
-	local -a du_excludes=(
-		--exclude=/proc
-		--exclude=/sys
-		--exclude=/dev
-		--exclude=/run
-		--exclude=/tmp
-		--exclude=/var/cache/zpkg
-		--exclude=/var/lib/seedrng
-		--exclude=/sources
-	)
-	if [ "$LIVE" = 1 ]; then
-		du_excludes+=(
-			--exclude=/home/live
-			--exclude=/root/.ssh
-			--exclude=/etc/sddm.conf.d/20-live-autologin.conf
-			--exclude=/var/lib/NetworkManager
-			--exclude=/var/lib/sddm
-			--exclude=/var/log
+	if [ "$ONLINE" = 1 ]; then
+		extract_stage3
+		install_online_packages
+	else
+		phase copy
+		log "copying the running system"
+		# Progress files for the TUI gauge: the target mount point and an
+		# estimate of the number of bytes to copy. The estimate uses the same
+		# exclusions as the tar below (du takes paths, tar takes ./paths).
+		printf '%s\n' "$mnt" > /run/zignos-install.mnt
+		local -a du_excludes=(
+			--exclude=/proc
+			--exclude=/sys
+			--exclude=/dev
+			--exclude=/run
+			--exclude=/tmp
+			--exclude=/var/cache/zpkg
+			--exclude=/var/lib/seedrng
+			--exclude=/sources
 		)
-	fi
-	local total
-	total=$(du -sb "${du_excludes[@]}" / 2>/dev/null | tail -n1 | awk '{print $1}')
-	printf '%s\n' "${total:-0}" > /run/zignos-install.total
-	# Same copy profile as make-image.sh: keep the system, drop runtime
-	# mounts' contents, caches and seed state (recreated below). A Live ISO
-	# additionally drops its session state so the target gets a clean
-	# installed system.
-	local -a excludes=(
-		--exclude='./dev/*'
-		--exclude='./proc/*'
-		--exclude='./sys/*'
-		--exclude='./run/*'
-		--exclude='./tmp/*'
-		--exclude='./var/cache/zpkg/*'
-		--exclude='./var/lib/seedrng/*'
-		--exclude='./sources'
-	)
-	if [ "$LIVE" = 1 ]; then
-		excludes+=(
-			--exclude='./home/live'
-			--exclude='./root/.ssh'
-			--exclude='./etc/sddm.conf.d/20-live-autologin.conf'
-			--exclude='./var/lib/NetworkManager/*'
-			--exclude='./var/lib/sddm/*'
-			--exclude='./var/log/*'
+		if [ "$LIVE" = 1 ]; then
+			du_excludes+=(
+				--exclude=/home/live
+				--exclude=/root/.ssh
+				--exclude=/etc/sddm.conf.d/20-live-autologin.conf
+				--exclude=/var/lib/NetworkManager
+				--exclude=/var/lib/sddm
+				--exclude=/var/log
+			)
+		fi
+		local total
+		total=$(du -sb "${du_excludes[@]}" / 2>/dev/null | tail -n1 | awk '{print $1}')
+		printf '%s\n' "${total:-0}" > /run/zignos-install.total
+		# Same copy profile as make-image.sh: keep the system, drop runtime
+		# mounts' contents, caches and seed state (recreated below). A Live ISO
+		# additionally drops its session state so the target gets a clean
+		# installed system.
+		local -a excludes=(
+			--exclude='./dev/*'
+			--exclude='./proc/*'
+			--exclude='./sys/*'
+			--exclude='./run/*'
+			--exclude='./tmp/*'
+			--exclude='./var/cache/zpkg/*'
+			--exclude='./var/lib/seedrng/*'
+			--exclude='./sources'
 		)
+		if [ "$LIVE" = 1 ]; then
+			excludes+=(
+				--exclude='./home/live'
+				--exclude='./root/.ssh'
+				--exclude='./etc/sddm.conf.d/20-live-autologin.conf'
+				--exclude='./var/lib/NetworkManager/*'
+				--exclude='./var/lib/sddm/*'
+				--exclude='./var/log/*'
+			)
+		fi
+		# -v on the extraction side gives the TUI a moving "last file" line;
+		# the first tar's stdout is the archive itself.
+		tar -C / "${excludes[@]}" -cf - . | tar -C "$mnt" -xvf -
 	fi
-	# -v on the extraction side gives the TUI a moving "last file" line;
-	# the first tar's stdout is the archive itself.
-	tar -C / "${excludes[@]}" -cf - . | tar -C "$mnt" -xvf -
 
 	phase configure
 	log "fixing the usr-merge layout and mount points"
@@ -264,8 +611,12 @@ SFDISK
 	chmod 1777 "$mnt/tmp" "$mnt/var/tmp"
 	rm -f "$mnt/sbin/sbin" "$mnt/usr/sbin/sbin"
 
-	if [ "$LIVE" = 1 ]; then
-		log "removing live-only configuration from the target"
+	if [ "$LIVE" = 1 ] || [ "$ONLINE" = 1 ]; then
+		if [ "$ONLINE" = 1 ]; then
+			log "preparing the installed system"
+		else
+			log "removing live-only configuration from the target"
+		fi
 		# Drop the live account and its group memberships before useradd
 		# allocates UID 1000 for the real user. Field-preserving awk is
 		# required: a plain sed ':live$' would turn gshadow's
@@ -358,8 +709,13 @@ SFDISK
 		mkdir -p "$mnt/var/lib/dbus"
 		printf '%s\n' "$mid" > "$mnt/var/lib/dbus/machine-id"
 		local ver channel pretty
-		ver=$(sed -n 's/^VERSION_ID=["]\{0,1\}\([^"]*\)["]\{0,1\}$/\1/p' /etc/os-release | head -n1)
-		channel=$(sed -n 's/^CHANNEL=["]\{0,1\}\([^"]*\)["]\{0,1\}$/\1/p' /etc/zpkg/make.conf 2>/dev/null | head -n1)
+		if [ "$ONLINE" = 1 ]; then
+			ver=$ONLINE_RELEASE
+			channel=$ONLINE_CHANNEL
+		else
+			ver=$(sed -n 's/^VERSION_ID=["]\{0,1\}\([^"]*\)["]\{0,1\}$/\1/p' /etc/os-release | head -n1)
+			channel=$(sed -n 's/^CHANNEL=["]\{0,1\}\([^"]*\)["]\{0,1\}$/\1/p' /etc/zpkg/make.conf 2>/dev/null | head -n1)
+		fi
 		[ -n "$ver" ] || ver=unknown
 		[ -n "$channel" ] || channel=stable
 		if [ "$channel" = stable ]; then pretty="ZIGNOS $ver"; else pretty="ZIGNOS $ver ($channel)"; fi
@@ -393,6 +749,36 @@ Documentation: https://studio-nosa-tech.github.io/docs/
 EOF
 		# NetworkManager owns resolv.conf on the installed system.
 		printf '# Managed by NetworkManager\n' > "$mnt/etc/resolv.conf"
+	fi
+
+	if [ "$ONLINE" = 1 ]; then
+		log "enabling installed-system services"
+		mkdir -p "$mnt/etc/runlevels/default" "$mnt/etc/runlevels/boot"
+		for s in dbus elogind polkit upower networkmanager; do
+			if [ -x "$mnt/etc/init.d/$s" ]; then
+				ln -sfn "/etc/init.d/$s" "$mnt/etc/runlevels/default/$s"
+			fi
+		done
+		if [ -x "$mnt/etc/init.d/keymaps" ]; then
+			ln -sfn /etc/init.d/keymaps "$mnt/etc/runlevels/boot/keymaps"
+		fi
+		if [ -x "$mnt/etc/init.d/plasmalogin" ]; then
+			rm -f "$mnt/etc/runlevels/default/sddm"
+			ln -sfn /etc/init.d/plasmalogin \
+				"$mnt/etc/runlevels/default/plasmalogin"
+		elif [ -x "$mnt/etc/init.d/sddm" ]; then
+			ln -sfn /etc/init.d/sddm "$mnt/etc/runlevels/default/sddm"
+		fi
+		if [ "${ZIGNOS_SSH:-0}" = 1 ] && [ -x "$mnt/etc/init.d/sshd" ]; then
+			ln -sfn /etc/init.d/sshd "$mnt/etc/runlevels/default/sshd"
+		fi
+		if [ "${ZIGNOS_JAPANESE:-0}" = 1 ]; then
+			touch "$mnt/etc/environment"
+			for line in GTK_IM_MODULE=fcitx5 QT_IM_MODULE=fcitx5 XMODIFIERS=@im=fcitx5; do
+				grep -qxF "$line" "$mnt/etc/environment" 2>/dev/null ||
+					printf '%s\n' "$line" >> "$mnt/etc/environment"
+			done
+		fi
 	fi
 
 	if [ -n "$HOSTNAME" ]; then
@@ -513,12 +899,23 @@ EOF
 	printf 'sysfs /sys sysfs defaults 0 0\n' >> "$mnt/etc/fstab"
 
 	phase boot
-	log "copying the kernel and initramfs into the target /boot"
-	mkdir -pv "$mnt/boot"
-	cp -a /boot/vmlinuz* "$mnt/boot/" 2>/dev/null || true
-	cp -a /boot/initramfs.img "$mnt/boot/initramfs.img"
-	[ -f "$mnt/boot/initramfs.img" ] ||
-		die "the running system has no /boot/initramfs.img - rebuild the linux recipe"
+	if [ "$ONLINE" = 1 ]; then
+		log "using the kernel and initramfs built in the target"
+		PROGRESS_COPIED=0
+		PROGRESS_TOTAL=0
+		progress 86 "カーネルと initramfs を確認しています…"
+		[ -f "$mnt/boot/vmlinuz" ] ||
+			die "the target has no /boot/vmlinuz - linux did not finish"
+		[ -f "$mnt/boot/initramfs.img" ] ||
+			die "the target has no /boot/initramfs.img - initramfs did not run"
+	else
+		log "copying the kernel and initramfs into the target /boot"
+		mkdir -pv "$mnt/boot"
+		cp -a /boot/vmlinuz* "$mnt/boot/" 2>/dev/null || true
+		cp -a /boot/initramfs.img "$mnt/boot/initramfs.img"
+		[ -f "$mnt/boot/initramfs.img" ] ||
+			die "the running system has no /boot/initramfs.img - rebuild the linux recipe"
+	fi
 
 	# grub.cfg shared by both firmwares: BIOS reads it from /boot/grub,
 	# UEFI has the same text embedded in BOOTX64.EFI by grub-mkstandalone.
@@ -539,11 +936,11 @@ GRUBCFG
 	cp "$grubcfg" "$mnt/boot/grub/grub.cfg"
 
 	phase grub
+	PROGRESS_COPIED=0
+	PROGRESS_TOTAL=0
+	progress 92 "GRUB をインストールしています…"
 	log "installing GRUB ($([ "$UEFI" = 1 ] && echo UEFI || echo BIOS))"
-	mkdir -pv "$mnt"/{dev,proc,sys}
-	mount --bind /dev "$mnt/dev"
-	mount -vt proc proc "$mnt/proc"
-	mount -vt sysfs sysfs "$mnt/sys"
+	mount_target_vfs
 	if [ "$UEFI" = 1 ]; then
 		# Removable path (/EFI/BOOT/BOOTX64.EFI): firmware on any machine
 		# finds this file, so booting does not depend on NVRAM.
@@ -553,11 +950,12 @@ GRUBCFG
 			--modules="part_gpt part_msdos fat ext2 normal search search_fs_uuid linux echo serial terminal" \
 			"boot/grub/grub.cfg=/tmp/zignos-grub.cfg"
 		echo "UEFI: wrote /boot/efi/EFI/BOOT/BOOTX64.EFI (firmware fallback path)"
-		# efibootmgr lives in main/ and is not part of the minimal base.
-		# When the running image has it, register a proper NVRAM entry too;
-		# the removable path above keeps the install bootable either way.
-		if command -v efibootmgr >/dev/null 2>&1 && [ -d /sys/firmware/efi/efivars ]; then
-			if efibootmgr --create --disk "$DISK" --part 1 \
+		# The UEFI install pulls efibootmgr through grub's conditional
+		# dependency, so use the target's copy. The removable path above
+		# keeps the install bootable even when NVRAM is read-only.
+		if chroot "$mnt" sh -c 'command -v efibootmgr >/dev/null 2>&1' &&
+			[ -d /sys/firmware/efi/efivars ]; then
+			if chroot "$mnt" efibootmgr --create --disk "$DISK" --part 1 \
 				--label ZIGNOS --loader '\EFI\BOOT\BOOTX64.EFI' >/dev/null 2>&1; then
 				echo "UEFI: registered a ZIGNOS boot entry (efibootmgr)"
 			else
@@ -569,28 +967,41 @@ GRUBCFG
 		# target /boot directly and embeds its search (no loop ambiguity).
 		chroot "$mnt" grub-install --target=i386-pc --boot-directory=/boot "$DISK"
 	fi
-	umount "$mnt/dev" "$mnt/proc" "$mnt/sys" 2>/dev/null || true
+	umount_target_vfs
 	rm -f "$grubcfg"
 
 	phase finish
+	progress 98 "仕上げています…"
 	log "recreating runtime mount points in the image"
-	umount "$mnt/dev" "$mnt/proc" "$mnt/sys" 2>/dev/null || true
 	mkdir -pv "$mnt"/{dev,proc,sys,run,tmp} "$mnt/var/tmp" "$mnt/var/lib/seedrng"
 	chmod 1777 "$mnt/tmp" "$mnt/var/tmp"
 
+	if [ "$ONLINE" = 1 ]; then
+		# Do not leave source/build caches in the installed system.
+		rm -rf "$mnt/var/cache/zpkg"
+		find "$mnt/var/tmp" -mindepth 1 -maxdepth 1 -exec rm -rf {} + 2>/dev/null || true
+	fi
+
 	if [ "$UEFI" = 1 ]; then
 		umount "$mnt/boot/efi"
+		ESP_MOUNTED=0
 	fi
 	local has_sshd=0
 	[ -x "$mnt/usr/sbin/sshd" ] && has_sshd=1
 	umount "$mnt"
+	TARGET_MOUNTED=0
+	MNT=""
 	rmdir "$mnt" 2>/dev/null || true
 
 	phase done
+	PROGRESS_COPIED=100
+	PROGRESS_TOTAL=100
+	progress 100 "完了しました"
 	rm -f /run/zignos-install.mnt /run/zignos-install.total
+	rm -f /run/zignos-install.plan
 	log "done — ZIGNOS-INSTALL-COMPLETE"
 	echo "Boot from $DISK and log in as $user."
-	if [ "$LIVE" = 1 ]; then
+	if [ "$LIVE" = 1 ] || [ "$ONLINE" = 1 ]; then
 		echo "root is locked; use 'doas' (wheel) for administrative commands."
 	fi
 	if [ "$has_sshd" = 1 ]; then

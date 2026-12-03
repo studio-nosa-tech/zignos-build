@@ -91,6 +91,14 @@ def main():
         rr_name="rootfs.squashfs",
         joliet_path="/live/rootfs.squashfs",
     )
+    firmware = os.path.join(TREE, "live/firmware.squashfs")
+    if os.path.isfile(firmware):
+        iso.add_file(
+            firmware,
+            "/LIVE/FIRMWAR.SQU;1",
+            rr_name="firmware.squashfs",
+            joliet_path="/live/firmware.squashfs",
+        )
     iso.add_file(
         os.path.join(TREE, "efi.img"),
         "/EFI.IMG;1",
