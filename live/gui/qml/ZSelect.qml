@@ -7,7 +7,7 @@ Item {
     property string label: ""
     property var model: []
     property string value: ""
-    property string placeholder: "選択"
+    property string placeholder: backend.tr("選択")
     signal selected(string v)
 
     implicitHeight: 58

@@ -18,6 +18,22 @@ TITLE="ZIGNOS Installer"
 LOG=/var/log/zignos-install.log
 ENGINE=/usr/sbin/zignos-install
 
+# GRUB passes zignos.lang=ja|en; the live init writes it to /run/zignos/lang.
+# The TUI itself is English, but the defaults follow the chosen language.
+LANG_MODE=$(cat /run/zignos/lang 2>/dev/null || cat /etc/zignos-live-lang 2>/dev/null || true)
+case "$LANG_MODE" in
+	en)
+		DEFAULT_LOCALE=en_US.UTF-8
+		DEFAULT_KEYMAP=us
+		DEFAULT_TIMEZONE=UTC
+		;;
+	*)
+		DEFAULT_LOCALE=ja_JP.UTF-8
+		DEFAULT_KEYMAP=jp106
+		DEFAULT_TIMEZONE=Asia/Tokyo
+		;;
+esac
+
 die() { printf 'zignos-installer: %s\n' "$*" >&2; exit 1; }
 msg() { whiptail --title "$TITLE" --msgbox "$*" 12 70; }
 ask() { whiptail "$@" 3>&1 1>&2 2>&3; }
@@ -121,9 +137,9 @@ auto_install() {
 	HOSTNAME="${ZIGNOS_HOSTNAME:-zignos}"
 	USERNAME="${ZIGNOS_USER:-zignos}"
 	PASSWORD="${ZIGNOS_PASSWORD:-zignos}"
-	LOCALE="${ZIGNOS_LOCALE:-en_US.UTF-8}"
-	KEYMAP="${ZIGNOS_KEYMAP:-us}"
-	TIMEZONE="${ZIGNOS_TIMEZONE:-UTC}"
+	LOCALE="${ZIGNOS_LOCALE:-$DEFAULT_LOCALE}"
+	KEYMAP="${ZIGNOS_KEYMAP:-$DEFAULT_KEYMAP}"
+	TIMEZONE="${ZIGNOS_TIMEZONE:-$DEFAULT_TIMEZONE}"
 	: > "$LOG"
 	"$ENGINE" --yes "$DISK" </dev/null 2>&1 | tee -a "$LOG"
 	echo "zignos-installer: installation complete (log: $LOG)"
@@ -249,7 +265,7 @@ tz_menu=(
 	Australia/Sydney "Australia"
 	OTHER "Enter another zoneinfo name"
 )
-TIMEZONE=$(ask --title "$TITLE" --default-item Asia/Tokyo --menu \
+TIMEZONE=$(ask --title "$TITLE" --default-item "$DEFAULT_TIMEZONE" --menu \
 	"Timezone:" 22 70 13 "${tz_menu[@]}") || exit 0
 if [ "$TIMEZONE" = OTHER ]; then
 	while :; do
@@ -272,9 +288,9 @@ done < <(locale -a 2>/dev/null | sort -u)
 if [ "${#locale_menu[@]}" = 0 ]; then
 	locale_menu=(en_US.UTF-8 "UTF-8 locale")
 fi
-default_locale=en_US.UTF-8
+default_locale=$DEFAULT_LOCALE
 for l in "${locale_menu[@]}"; do
-	[ "$l" = ja_JP.UTF-8 ] && default_locale=ja_JP.UTF-8
+	[ "$l" = "$DEFAULT_LOCALE" ] && default_locale=$DEFAULT_LOCALE
 done
 LOCALE=$(ask --title "$TITLE" --default-item "$default_locale" --menu \
 	"System language / locale:" 20 70 10 "${locale_menu[@]}") || exit 0
@@ -288,7 +304,7 @@ keymap_menu=(
 	es "Spanish"
 	OTHER "Enter another keymap"
 )
-KEYMAP=$(ask --title "$TITLE" --default-item us --menu \
+KEYMAP=$(ask --title "$TITLE" --default-item "$DEFAULT_KEYMAP" --menu \
 	"Console keymap:" 18 70 8 "${keymap_menu[@]}") || exit 0
 if [ "$KEYMAP" = OTHER ]; then
 	KEYMAP=$(ask --title "$TITLE" --inputbox \

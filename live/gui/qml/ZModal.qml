@@ -35,7 +35,7 @@ Item {
             spacing: 10
 
             Text {
-                text: "インストールを中止しますか？"
+                text: backend.tr("インストールを中止しますか？")
                 color: Theme.tx
                 font.family: Theme.sans
                 font.pixelSize: 16
@@ -43,7 +43,7 @@ Item {
             }
             Text {
                 width: parent.width
-                text: "ここまでの設定は失われます。ディスクにはまだ何も書き込まれていません。"
+                text: backend.tr("ここまでの設定は失われます。ディスクにはまだ何も書き込まれていません。")
                 color: Theme.mut
                 font.family: Theme.sans
                 font.pixelSize: 12
@@ -55,11 +55,11 @@ Item {
                 spacing: 10
 
                 ZButton {
-                    text: "続ける"
+                    text: backend.tr("続ける")
                     onClicked: root.opened = false
                 }
                 ZButton {
-                    text: "終了"
+                    text: backend.tr("終了")
                     primary: true
                     onClicked: {
                         root.opened = false;

@@ -18,55 +18,55 @@ Item {
 
     function message() {
         if (backend.failed)
-            return "ログを確認してください。";
+            return backend.tr("ログを確認してください。");
         switch (backend.phase) {
         case "download":
-            return "stage3 をダウンロードしています… (" + backend.percent + "%)";
+            return backend.tr("stage3 をダウンロードしています… (") + backend.percent + "%)";
         case "disk":
-            return "パーティションを作成しています…";
+            return backend.tr("パーティションを作成しています…");
         case "extract":
-            return "stage3 を展開しています…";
+            return backend.tr("stage3 を展開しています…");
         case "packages":
-            return "パッケージをビルド・インストールしています…";
+            return backend.tr("パッケージをビルド・インストールしています…");
         case "copy":
-            return "Testing + KDE Plasma のファイルをコピーしています… ("
+            return backend.tr("Testing + KDE Plasma のファイルをコピーしています… (")
                     + backend.percent + "%)";
         case "configure":
             return root.app.mode === "online"
-                   ? "ユーザーとサービスを設定しています…"
-                   : "Live 専用の設定を削除し、ユーザーを作成しています…";
+                   ? backend.tr("ユーザーとサービスを設定しています…")
+                   : backend.tr("Live 専用の設定を削除し、ユーザーを作成しています…");
         case "boot":
             return root.app.mode === "online"
-                   ? "カーネルと initramfs を確認しています…"
-                   : "カーネルと initramfs をコピーしています…";
+                   ? backend.tr("カーネルと initramfs を確認しています…")
+                   : backend.tr("カーネルと initramfs をコピーしています…");
         case "grub":
-            return "GRUB をインストールしています…";
+            return backend.tr("GRUB をインストールしています…");
         case "finish":
-            return "初期設定を書き込んでいます…";
+            return backend.tr("初期設定を書き込んでいます…");
         case "done":
             return root.app.mode === "online"
-                   ? "stable のインストールが完了しました"
-                   : "Testing + KDE Plasma のインストールが完了しました";
+                   ? backend.tr("stable のインストールが完了しました")
+                   : backend.tr("Testing + KDE Plasma のインストールが完了しました");
         default:
-            return "インストールを開始します";
+            return backend.tr("インストールを開始します");
         }
     }
 
     function stat() {
-        var s = "経過 " + fmt(backend.elapsed);
+        var s = backend.tr("経過 ") + fmt(backend.elapsed);
         if (root.app.mode === "online") {
             if (backend.phase === "download" && backend.totalBytes > 0)
-                s += " · ダウンロード " + (backend.copiedBytes / 1e6).toFixed(0)
+                s += backend.tr(" · ダウンロード ") + (backend.copiedBytes / 1e6).toFixed(0)
                      + " / " + (backend.totalBytes / 1e6).toFixed(0) + " MB";
             else if (backend.phase === "packages" && backend.totalBytes > 0)
-                s += " · ビルド " + backend.copiedBytes + " / " + backend.totalBytes;
+                s += backend.tr(" · ビルド ") + backend.copiedBytes + " / " + backend.totalBytes;
             else if (backend.phaseDetail.length > 0)
                 s += " · " + backend.phaseDetail;
         } else if (backend.totalBytes > 0) {
-            s += " · コピー " + (backend.copiedBytes / 1e9).toFixed(1)
+            s += backend.tr(" · コピー ") + (backend.copiedBytes / 1e9).toFixed(1)
                  + " / " + (backend.totalBytes / 1e9).toFixed(1) + " GB";
         } else {
-            s += " · 準備中";
+            s += backend.tr(" · 準備中");
         }
         return s;
     }
@@ -147,7 +147,7 @@ Item {
         Text {
             id: toggle
             topPadding: 8
-            text: (root.showLog ? "\u25be " : "\u25b8 ") + "詳細ログ（コマンド出力）"
+            text: (root.showLog ? "\u25be " : "\u25b8 ") + backend.tr("詳細ログ（コマンド出力）")
             color: Theme.mut
             font.family: Theme.sans
             font.pixelSize: 11

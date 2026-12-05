@@ -83,10 +83,10 @@ echo "$MID" > "$ROOT/var/lib/dbus/machine-id"
 
 cat > "$ROOT/etc/os-release" <<'EOF'
 NAME="ZIGNOS"
-PRETTY_NAME="ZIGNOS 2026.11.24 Live"
+PRETTY_NAME="ZIGNOS 2026.12.06 Live"
 ID=zignos
-VERSION_ID="2026.11.24"
-VERSION="2026.11.24 (live)"
+VERSION_ID="2026.12.06"
+VERSION="2026.12.06 (live)"
 VERSION_CODENAME=stable
 ANSI_COLOR="38;2;124;92;255"
 HOME_URL="https://studio-nosa-tech.github.io/"
@@ -96,12 +96,12 @@ VARIANT_ID=live
 EOF
 cat > "$ROOT/etc/zignos-release" <<'EOF'
 NAME="ZIGNOS"
-PRETTY_NAME="ZIGNOS 2026.11.24 Live"
+PRETTY_NAME="ZIGNOS 2026.12.06 Live"
 ID=zignos
 VARIANT_ID=live
 EOF
 cat > "$ROOT/etc/motd" <<'EOF'
-Welcome to ZIGNOS Live (2026.11.24)
+Welcome to ZIGNOS Live (2026.12.06)
 
 This is a live desktop environment. The system runs from a read-only
 squashfs image with a writable tmpfs overlay; changes are lost on reboot.
@@ -131,10 +131,10 @@ rm -f "$ROOT/etc/crypttab" "$ROOT/etc/adjtime" "$ROOT/etc/mtab"
 for f in passwd shadow group gshadow subuid subgid; do
 	[ -f "$ROOT/etc/$f" ] && sed -i "/^\($SOURCE_USER\|zignos\):/d" "$ROOT/etc/$f"
 done
-awk -F: -v src="$SOURCE_USER" 'BEGIN{OFS=":"} { if (NF>=4) { n=split($4,a,","); out=""; for(i=1;i<=n;i++) if(a[i]!=src && a[i]!="zignos" && a[i]!="") out=out (out?",""") a[i]; $4=out } print }' \
+awk -F: -v src="$SOURCE_USER" 'BEGIN{OFS=":"} { if (NF>=4) { n=split($4,a,","); out=""; for(i=1;i<=n;i++) if(a[i]!=src && a[i]!="zignos" && a[i]!="") out=out (out ? "," : "") a[i]; $4=out } print }' \
 	"$ROOT/etc/group" > "$ROOT/etc/group.new"
 mv "$ROOT/etc/group.new" "$ROOT/etc/group"
-awk -F: -v src="$SOURCE_USER" 'BEGIN{OFS=":"} { if (NF>=4) { n=split($3,a,","); out=""; for(i=1;i<=n;i++) if(a[i]!=src && a[i]!="zignos" && a[i]!="") out=out (out?",""") a[i]; $3=out; n=split($4,b,","); out=""; for(i=1;i<=n;i++) if(b[i]!=src && b[i]!="zignos" && b[i]!="") out=out (out?",""") b[i]; $4=out } print }' \
+awk -F: -v src="$SOURCE_USER" 'BEGIN{OFS=":"} { if (NF>=4) { n=split($3,a,","); out=""; for(i=1;i<=n;i++) if(a[i]!=src && a[i]!="zignos" && a[i]!="") out=out (out ? "," : "") a[i]; $3=out; n=split($4,b,","); out=""; for(i=1;i<=n;i++) if(b[i]!=src && b[i]!="zignos" && b[i]!="") out=out (out ? "," : "") b[i]; $4=out } print }' \
 	"$ROOT/etc/gshadow" > "$ROOT/etc/gshadow.new"
 mv "$ROOT/etc/gshadow.new" "$ROOT/etc/gshadow"
 grep -q '^live:' "$ROOT/etc/passwd" ||

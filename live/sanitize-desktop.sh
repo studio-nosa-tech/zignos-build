@@ -6,7 +6,7 @@ ROOT=/var/tmp/desktop-live/root
 # Host account to strip from the image (set SOURCE_USER for your build host).
 SOURCE_USER=${SOURCE_USER:-zignos}
 # Release identity shown by the Live session and used by the GUI fallback.
-LIVE_RELEASE=${LIVE_RELEASE:-2026.11.29}
+LIVE_RELEASE=${LIVE_RELEASE:-2026.12.06}
 # The release manifest that describes the stage3 to download in online mode.
 # Point this at zignos-stage3-*.release.json when building a new ISO.
 ONLINE_RELEASE_JSON=${ONLINE_RELEASE_JSON:-}
@@ -28,6 +28,8 @@ chmod 700 "$ROOT/root"
 rm -rf "$ROOT/usr/lib/llvm-23" "$ROOT/usr/lib/rustlib" \
 	"$ROOT/usr/local" "$ROOT/usr/share/doc" "$ROOT/usr/share/man" \
 	"$ROOT/usr/share/info" "$ROOT/boot/grub" "$ROOT/boot/EFI"
+rm -rf "$ROOT/var/cache/zpkg"
+rm -rf "$ROOT"/tmp/* "$ROOT"/var/tmp/*
 rm -f "$ROOT/boot/System.map" "$ROOT/boot/config"*
 
 echo zignos-live > "$ROOT/etc/hostname"

@@ -54,6 +54,14 @@ def add_i386_pc(iso):
         rr_name="grub.cfg",
         joliet_path="/boot/grub/grub.cfg",
     )
+    font = os.path.join(grub_dir, "zignos-jp.pf2")
+    if os.path.isfile(font):
+        iso.add_file(
+            font,
+            "/BOOT/GRUB/ZIGNOS_JP.PF2;1",
+            rr_name="zignos-jp.pf2",
+            joliet_path="/boot/grub/zignos-jp.pf2",
+        )
     for name in sorted(os.listdir(pc_dir)):
         path = os.path.join(pc_dir, name)
         if not os.path.isfile(path):

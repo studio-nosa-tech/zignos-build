@@ -40,7 +40,7 @@ Item {
         Text {
             width: parent.width
             topPadding: 8
-            text: "ZIGNOS のインストールが完了しました。\nメディアを取り出して再起動してください。"
+            text: backend.tr("ZIGNOS のインストールが完了しました。\nメディアを取り出して再起動してください。")
             color: Theme.mut
             font.family: Theme.sans
             font.pixelSize: 12
@@ -57,7 +57,7 @@ Item {
                 anchors.horizontalCenter: parent.horizontalCenter
                 anchors.verticalCenter: parent.verticalCenter
                 checked: root.app.rebootAfter
-                text: "今すぐ再起動する"
+                text: backend.tr("今すぐ再起動する")
                 onToggled: root.app.rebootAfter = !root.app.rebootAfter
             }
         }
@@ -65,9 +65,9 @@ Item {
         Text {
             width: parent.width
             text: root.app.mode === "online"
-                  ? "stable " + backend.stage3Release + " と選択したソフトウェアが導入されました。"
-                    + "追加ソフトは zpkg でいつでも入れられます。"
-                  : "Testing + KDE Plasma が導入されました。追加ソフトは zpkg でいつでも入れられます。"
+                  ? "stable " + backend.stage3Release + backend.tr(" と選択したソフトウェアが導入されました。")
+                    + backend.tr("追加ソフトは zpkg でいつでも入れられます。")
+                  : backend.tr("Testing + KDE Plasma が導入されました。追加ソフトは zpkg でいつでも入れられます。")
             color: Theme.mut
             font.family: Theme.sans
             font.pixelSize: 10
@@ -78,7 +78,7 @@ Item {
         Text {
             width: parent.width
             topPadding: 6
-            text: "チェックを外すと「終了」ボタンになります。"
+            text: backend.tr("チェックを外すと「終了」ボタンになります。")
             color: Theme.mut
             font.family: Theme.sans
             font.pixelSize: 10

@@ -46,7 +46,7 @@ Item {
                 width: parent.width
                 Text {
                     width: parent.width - 90
-                    text: "WiFi に接続"
+                    text: backend.tr("WiFi に接続")
                     color: Theme.tx
                     font.family: Theme.sans
                     font.pixelSize: 18
@@ -55,8 +55,8 @@ Item {
                 Text {
                     width: 90
                     horizontalAlignment: Text.AlignRight
-                    text: backend.networkReady ? "接続済み"
-                         : backend.networkChecking ? "確認中…" : "未接続"
+                    text: backend.networkReady ? backend.tr("接続済み")
+                         : backend.networkChecking ? backend.tr("確認中…") : backend.tr("未接続")
                     color: backend.networkReady ? Theme.p2 : Theme.mut
                     font.family: Theme.sans
                     font.pixelSize: 11
@@ -66,8 +66,8 @@ Item {
             Text {
                 width: parent.width
                 text: backend.wifiAvailable
-                      ? "SSID を選び、パスワードを入力してください。オープンなネットワークは空欄で構いません。"
-                      : "WiFi デバイスまたはファームウェアが見つかりません。有線 LAN を使用してください。"
+                      ? backend.tr("SSID を選び、パスワードを入力してください。オープンなネットワークは空欄で構いません。")
+                      : backend.tr("WiFi デバイスまたはファームウェアが見つかりません。有線 LAN を使用してください。")
                 color: Theme.mut
                 font.family: Theme.sans
                 font.pixelSize: 10
@@ -129,7 +129,7 @@ Item {
                 Text {
                     anchors.centerIn: parent
                     visible: backend.wifiScanning || backend.wifiNetworks.length === 0
-                    text: backend.wifiScanning ? "スキャン中…" : "ネットワークが見つかりません"
+                    text: backend.wifiScanning ? backend.tr("スキャン中…") : backend.tr("ネットワークが見つかりません")
                     color: Theme.mut
                     font.family: Theme.sans
                     font.pixelSize: 11
@@ -144,14 +144,14 @@ Item {
                     id: ssidField
                     width: (parent.width - 8) / 2
                     label: "SSID"
-                    placeholder: "ネットワーク名"
+                    placeholder: backend.tr("ネットワーク名")
                     onEdited: function(v) { root.selectedSsid = v; }
                 }
                 ZField {
                     id: passwordField
                     width: (parent.width - 8) / 2
-                    label: "パスワード"
-                    placeholder: "空欄 = オープン"
+                    label: backend.tr("パスワード")
+                    placeholder: backend.tr("空欄 = オープン")
                     password: true
                 }
             }
@@ -171,12 +171,12 @@ Item {
                 spacing: 8
 
                 ZButton {
-                    text: backend.wifiScanning ? "スキャン中…" : "再スキャン"
+                    text: backend.wifiScanning ? backend.tr("スキャン中…") : backend.tr("再スキャン")
                     enabled: !backend.wifiScanning && !backend.wifiConnecting
                     onClicked: backend.scanWifi()
                 }
                 ZButton {
-                    text: backend.wifiConnecting ? "接続中…" : "接続"
+                    text: backend.wifiConnecting ? backend.tr("接続中…") : backend.tr("接続")
                     primary: true
                     enabled: backend.wifiAvailable && !backend.wifiConnecting
                              && (root.selectedSsid.length > 0 || ssidField.text.length > 0)
@@ -185,7 +185,7 @@ Item {
                                    passwordField.text)
                 }
                 ZButton {
-                    text: "閉じる"
+                    text: backend.tr("閉じる")
                     onClicked: root.opened = false
                 }
             }

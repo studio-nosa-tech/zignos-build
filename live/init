@@ -92,5 +92,33 @@ mount -o move /proc /newroot/proc
 mount -o move /sys /newroot/sys
 mount -o move /dev /newroot/dev
 
+# Language chosen from the GRUB menu (zignos.lang=ja|en). Set both the
+# system locale and a small runtime file the GUI/TUI installers read.
+lang=ja
+for arg in $(cat /proc/cmdline 2>/dev/null); do
+	case "$arg" in
+		zignos.lang=en) lang=en ;;
+		zignos.lang=ja) lang=ja ;;
+	esac
+done
+case "$lang" in
+	en)
+		locale=en_US.UTF-8
+		keymap=us
+		;;
+	*)
+		lang=ja
+		locale=ja_JP.UTF-8
+		keymap=jp106
+		;;
+esac
+mkdir -p /newroot/run/zignos
+printf '%s\n' "$lang" > /newroot/run/zignos/lang
+printf '%s\n' "$lang" > /newroot/etc/zignos-live-lang
+printf 'LANG=%s\n' "$locale" > /newroot/etc/locale.conf
+printf 'LANG=%s\n' "$locale" > /newroot/etc/environment
+printf 'KEYMAP=%s\n' "$keymap" > /newroot/etc/vconsole.conf
+echo "ZIGNOS Live: language $lang ($locale)"
+
 echo "ZIGNOS Live: switching root"
 exec switch_root /newroot /sbin/init

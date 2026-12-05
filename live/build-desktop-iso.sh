@@ -14,6 +14,10 @@ KVER=${KVER:-$(uname -r)}
 VMLINUZ=${VMLINUZ:-/boot/vmlinuz-$KVER}
 MODDIR=${MODDIR:-/lib/modules/$KVER}
 MKSQUASHFS=${MKSQUASHFS:-/var/tmp/squashfs-tools-squashfs-tools-4.6.1/squashfs-tools/mksquashfs}
+# Japanese GRUB menu font. IPAex Gothic is in the desktop image; grub-mkfont
+# turns it into the .pf2 font GRUB can load from the ISO.
+GRUB_FONT_SOURCE=${GRUB_FONT_SOURCE:-/usr/share/fonts/ipaex/ipaexg.ttf}
+GRUB_FONT_SIZE=${GRUB_FONT_SIZE:-16}
 # linux-firmware destroot used for the separate WiFi firmware squashfs.
 # Build it with `zpkg build linux-firmware` and point this at the destroot.
 FIRMWARE_ROOT=${FIRMWARE_ROOT:-/var/tmp/linux-firmware-root}
@@ -29,6 +33,14 @@ die() { echo "build-desktop-iso: $*" >&2; exit 1; }
 
 rm -rf "$OUT"
 mkdir -p "$OUT"/{boot,live,EFI/BOOT}
+
+log "building the Japanese GRUB font"
+if [ -f "$GRUB_FONT_SOURCE" ] && command -v grub-mkfont >/dev/null 2>&1; then
+	grub-mkfont -s "$GRUB_FONT_SIZE" -o "$OUT/boot/grub/zignos-jp.pf2" \
+		"$GRUB_FONT_SOURCE"
+else
+	echo "build-desktop-iso: Japanese GRUB font unavailable; menu falls back to English/ASCII" >&2
+fi
 
 log "building the live initramfs"
 IT=/var/tmp/desktop-initramfs
@@ -84,7 +96,7 @@ log "staging the BIOS GRUB tree"
 # installed modules (cdboot.img + core) when a fresh tree lacks it.
 if [ ! -f "$ROOT/usr/lib/grub/i386-pc/eltorito.img" ]; then
 	log "generating eltorito.img"
-	grub-mkimage -O i386-pc-eltorito 		-d "$ROOT/usr/lib/grub/i386-pc" -p /boot/grub 		-o "$ROOT/usr/lib/grub/i386-pc/eltorito.img" iso9660 biosdisk
+	grub-mkimage -O i386-pc-eltorito 		-d "$ROOT/usr/lib/grub/i386-pc" -p /boot/grub 		-o "$ROOT/usr/lib/grub/i386-pc/eltorito.img" iso9660 biosdisk search search_fs_file
 fi
 mkdir -p "$OUT/boot/grub/i386-pc"
 cp "$BUILD/grub.cfg" "$OUT/boot/grub/grub.cfg"
@@ -93,7 +105,7 @@ cp -a "$ROOT/usr/lib/grub/i386-pc/." "$OUT/boot/grub/i386-pc/"
 log "building the EFI boot image"
 cp "$VMLINUZ" "$OUT/boot/vmlinuz"
 grub-mkstandalone -O x86_64-efi -o "$OUT/EFI/BOOT/BOOTX64.EFI" \
-	--modules="iso9660 search search_fs_file linux echo normal part_gpt part_msdos" \
+	--modules="iso9660 search search_fs_file linux echo normal part_gpt part_msdos font gfxterm" \
 	--locales="" --themes="" "boot/grub/grub.cfg=$BUILD/grub.cfg"
 dd if=/dev/zero of="$OUT/efi.img" bs=1M count=16 status=none
 mkfs.vfat -F 16 "$OUT/efi.img" >/dev/null

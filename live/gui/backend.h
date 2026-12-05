@@ -28,6 +28,7 @@ class Backend : public QObject
     Q_PROPERTY(QString stage3Release READ stage3Release NOTIFY onlineChanged)
     Q_PROPERTY(qint64 stage3Size READ stage3Size NOTIFY onlineChanged)
     Q_PROPERTY(QString initialMode READ initialMode CONSTANT)
+    Q_PROPERTY(QString uiLanguage READ uiLanguage CONSTANT)
     Q_PROPERTY(QVariantList videoCardOptions READ videoCardOptions CONSTANT)
     Q_PROPERTY(QString detectedVideoCards READ detectedVideoCards CONSTANT)
     Q_PROPERTY(bool networkReady READ networkReady NOTIFY networkChanged)
@@ -78,6 +79,7 @@ public:
     QString stage3Release() const { return m_stage3Release; }
     qint64 stage3Size() const { return m_stage3Size; }
     QString initialMode() const { return m_initialMode; }
+    QString uiLanguage() const { return m_uiLanguage; }
     QVariantList videoCardOptions() const { return m_videoCardOptions; }
     QString detectedVideoCards() const { return m_detectedVideoCards; }
     bool networkReady() const { return m_networkReady; }
@@ -111,6 +113,7 @@ public:
     QString errorText() const { return m_errorText; }
 
     Q_INVOKABLE void startInstall(const QVariantMap &config);
+    Q_INVOKABLE QString tr(const QString &text) const;
     Q_INVOKABLE void reboot();
     Q_INVOKABLE void quitApplication();
     Q_INVOKABLE void refreshNetwork();
@@ -164,6 +167,7 @@ private:
     QString m_stage3Sha256;
     qint64 m_stage3Size = 0;
     QString m_initialMode = QStringLiteral("offline");
+    QString m_uiLanguage = QStringLiteral("ja");
     QString m_defaultLocale = QStringLiteral("en_US.UTF-8");
     QString m_releaseName;
     QString m_versionId;

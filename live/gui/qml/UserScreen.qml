@@ -19,9 +19,9 @@ Item {
     function strengthLabel(v) {
         var p = strengthPercent(v);
         if (p === 0) return "—";
-        if (p >= 100) return "強";
-        if (p >= 75) return "中";
-        return "弱";
+        if (p >= 100) return backend.tr("強");
+        if (p >= 75) return backend.tr("中");
+        return backend.tr("弱");
     }
 
     function strengthColor(v) {
@@ -37,11 +37,11 @@ Item {
 
         ZField {
             width: parent.width
-            label: "ホスト名"
+            label: backend.tr("ホスト名")
             text: root.app.hostname
             inputMethodHints: Qt.ImhNoAutoUppercase | Qt.ImhNoPredictiveText
             error: (root.app.hostnameTouched || root.app.userAttempted) && !root.app.hostnameOk()
-                   ? "英数字と -（先頭と末尾は英数字、63文字以内）" : ""
+                   ? backend.tr("英数字と -（先頭と末尾は英数字、63文字以内）") : ""
             onEdited: function(v) {
                 root.app.hostname = v;
                 root.app.hostnameTouched = true;
@@ -50,11 +50,11 @@ Item {
 
         ZField {
             width: parent.width
-            label: "ユーザー名"
+            label: backend.tr("ユーザー名")
             text: root.app.username
             inputMethodHints: Qt.ImhNoAutoUppercase | Qt.ImhNoPredictiveText
             error: (root.app.usernameTouched || root.app.userAttempted) && !root.app.usernameOk()
-                   ? "小文字英数字と _ -（1〜32文字、root / live は不可）" : ""
+                   ? backend.tr("小文字英数字と _ -（1〜32文字、root / live は不可）") : ""
             onEdited: function(v) {
                 root.app.username = v;
                 root.app.usernameTouched = true;
@@ -67,8 +67,8 @@ Item {
 
             ZField {
                 width: (parent.width - 12) / 2
-                label: "パスワード"
-                placeholder: "8文字以上"
+                label: backend.tr("パスワード")
+                placeholder: backend.tr("8文字以上")
                 password: true
                 showPassword: root.app.showPassword
                 text: root.app.password
@@ -81,8 +81,8 @@ Item {
 
             ZField {
                 width: (parent.width - 12) / 2
-                label: "確認用"
-                placeholder: "もう一度入力"
+                label: backend.tr("確認用")
+                placeholder: backend.tr("もう一度入力")
                 password: true
                 showPassword: root.app.showPassword
                 text: root.app.password2
@@ -113,7 +113,7 @@ Item {
 
             Text {
                 anchors.verticalCenter: parent.verticalCenter
-                text: "強度: " + root.strengthLabel(root.app.password)
+                text: backend.tr("強度: ") + root.strengthLabel(root.app.password)
                 color: Theme.mut
                 font.family: Theme.sans
                 font.pixelSize: 10
@@ -126,11 +126,11 @@ Item {
             visible: root.app.passwordTouched && !root.app.passwordOk()
             text: {
                 if (root.app.password.length < 8)
-                    return "パスワードは8文字以上にしてください。";
+                    return backend.tr("パスワードは8文字以上にしてください。");
                 if (root.app.password.indexOf(":") >= 0)
-                    return "パスワードに : は使えません。";
+                    return backend.tr("パスワードに : は使えません。");
                 if (root.app.password !== root.app.password2)
-                    return "確認用パスワードが一致しません。";
+                    return backend.tr("確認用パスワードが一致しません。");
                 return "";
             }
             color: Theme.warn
@@ -140,7 +140,7 @@ Item {
 
         Text {
             topPadding: 2
-            text: root.app.showPassword ? "パスワードを隠す" : "パスワードを表示"
+            text: root.app.showPassword ? backend.tr("パスワードを隠す") : backend.tr("パスワードを表示")
             color: Theme.p2
             font.family: Theme.sans
             font.pixelSize: 11
@@ -156,7 +156,7 @@ Item {
         Text {
             width: parent.width
             topPadding: 14
-            text: "このユーザーには管理者権限 (wheel) が付与されます。"
+            text: backend.tr("このユーザーには管理者権限 (wheel) が付与されます。")
             color: Theme.mut
             font.family: Theme.sans
             font.pixelSize: 10

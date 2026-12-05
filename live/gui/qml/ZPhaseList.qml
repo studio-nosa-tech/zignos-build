@@ -7,20 +7,20 @@ Column {
     property string mode: "offline"
     property bool failed: false
     property var offlineLabels: [
-        "ディスクの準備",
-        "システムのコピー",
-        "ユーザー / Live 設定",
-        "ブートローダ",
-        "仕上げ"
+        backend.tr("ディスクの準備"),
+        backend.tr("システムのコピー"),
+        backend.tr("ユーザー / Live 設定"),
+        backend.tr("ブートローダ"),
+        backend.tr("仕上げ")
     ]
     property var onlineLabels: [
-        "stage3 ダウンロード",
-        "ディスクの準備",
-        "stage3 の展開",
-        "パッケージ",
-        "ユーザー / サービス",
-        "ブートローダ",
-        "仕上げ"
+        backend.tr("stage3 ダウンロード"),
+        backend.tr("ディスクの準備"),
+        backend.tr("stage3 の展開"),
+        backend.tr("パッケージ"),
+        backend.tr("ユーザー / サービス"),
+        backend.tr("ブートローダ"),
+        backend.tr("仕上げ")
     ]
     property var labels: mode === "online" ? onlineLabels : offlineLabels
     spacing: 0
@@ -86,9 +86,9 @@ Column {
             Text {
                 anchors.right: parent.right
                 anchors.verticalCenter: parent.verticalCenter
-                text: index < root.rank(root.phase) ? "完了"
-                    : index === root.rank(root.phase) ? (root.failed ? "失敗" : "実行中")
-                    : "待機"
+                text: index < root.rank(root.phase) ? backend.tr("完了")
+                    : index === root.rank(root.phase) ? (root.failed ? backend.tr("失敗") : backend.tr("実行中"))
+                    : backend.tr("待機")
                 color: index === root.rank(root.phase) && root.failed ? Theme.warn
                      : index === root.rank(root.phase) ? "#ffffff" : Theme.mut
                 font.family: Theme.sans

@@ -10,7 +10,7 @@ Item {
         spacing: 8
 
         Text {
-            text: "デスクトップ"
+            text: backend.tr("デスクトップ")
             color: Theme.mut
             font.family: Theme.sans
             font.pixelSize: 12
@@ -28,7 +28,7 @@ Item {
             width: parent.width
             checked: root.app.kdeApps
             opacity: root.app.plasma ? 1 : 0.45
-            text: "KDE アプリ（Dolphin / Kate / Spectacle など 11 個）"
+            text: backend.tr("KDE アプリ（Dolphin / Kate / Spectacle など 11 個）")
             onToggled: {
                 if (root.app.plasma)
                     root.app.kdeApps = !root.app.kdeApps;
@@ -37,14 +37,14 @@ Item {
         ZCheck {
             width: parent.width
             checked: root.app.tessa
-            text: "Tessa（タイル型 Wayland コンポジタ）"
+            text: backend.tr("Tessa（タイル型 Wayland コンポジタ）")
             onToggled: root.app.tessa = !root.app.tessa
         }
         ZCheck {
             width: parent.width
             checked: root.app.japanese
             opacity: root.app.plasma ? 1 : 0.45
-            text: "日本語入力（fcitx5 + Mozc / Plasma）"
+            text: backend.tr("日本語入力（fcitx5 + Mozc / Plasma）")
             onToggled: {
                 if (root.app.plasma)
                     root.app.japanese = !root.app.japanese;
@@ -53,7 +53,7 @@ Item {
 
         Text {
             topPadding: 4
-            text: "追加ソフト"
+            text: backend.tr("追加ソフト")
             color: Theme.mut
             font.family: Theme.sans
             font.pixelSize: 12
@@ -74,13 +74,13 @@ Item {
         ZCheck {
             width: parent.width
             checked: root.app.ssh
-            text: "OpenSSH サーバー（sshd）"
+            text: backend.tr("OpenSSH サーバー（sshd）")
             onToggled: root.app.ssh = !root.app.ssh
         }
         ZCheck {
             width: parent.width
             checked: root.app.network
-            text: "NetworkManager + WiFi ファームウェア"
+            text: backend.tr("NetworkManager + WiFi ファームウェア")
             onToggled: root.app.network = !root.app.network
         }
 
@@ -90,7 +90,7 @@ Item {
             label: "GPU / VIDEO_CARDS"
             model: backend.videoCardOptions
             value: root.app.videoCards
-            placeholder: "検出中…"
+            placeholder: backend.tr("検出中…")
             onSelected: function(v) { root.app.videoCards = v; }
         }
 
@@ -105,9 +105,9 @@ Item {
                 id: warning
                 anchors.fill: parent
                 anchors.margins: 9
-                text: "stable stage3 をダウンロードし、選択したソフトウェアをソースからビルドします。"
-                      + " Plasma まで入れると 8〜15 時間・20〜30 GB かかる場合があります。"
-                      + " 最小構成でもカーネルのビルドに 30〜60 分かかります。"
+                text: backend.tr("stable stage3 をダウンロードし、選択したソフトウェアをソースからビルドします。")
+                      + backend.tr(" Plasma まで入れると 8〜15 時間・20〜30 GB かかる場合があります。")
+                      + backend.tr(" 最小構成でもカーネルのビルドに 30〜60 分かかります。")
                 color: Theme.mut
                 font.family: Theme.sans
                 font.pixelSize: 10

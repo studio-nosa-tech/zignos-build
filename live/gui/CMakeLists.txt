@@ -36,6 +36,7 @@ qt_add_resources(zignos-installer-gui "appresources"
         assets/logo.png
         assets/planet.jpg
         fonts/Michroma-Regular.ttf
+        i18n/en.json
 )
 
 install(TARGETS zignos-installer-gui RUNTIME DESTINATION bin)

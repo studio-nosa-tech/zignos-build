@@ -28,38 +28,38 @@ ApplicationWindow {
         id: app
 
         readonly property var offlineSteps: [
-            { key: "welcome", title: "ようこそ", eyebrow: "WELCOME",
-              subtitle: "ZIGNOS へようこそ。インストールを始めましょう。" },
-            { key: "locale", title: "地域・キー", eyebrow: "LOCALE",
-              subtitle: "場所とキーボードを選びます。" },
-            { key: "disk", title: "ディスク", eyebrow: "DISK",
-              subtitle: "ZIGNOS を入れるディスクを選びます。" },
-            { key: "user", title: "ユーザー", eyebrow: "USER",
-              subtitle: "アカウントを作成します。" },
-            { key: "summary", title: "確認", eyebrow: "SUMMARY",
-              subtitle: "内容を確認してください。" },
-            { key: "install", title: "インストール", eyebrow: "INSTALL",
-              subtitle: "システムを構築しています…" },
-            { key: "complete", title: "完了", eyebrow: "COMPLETE",
-              subtitle: "おつかれさまでした。" }
+            { key: "welcome", title: backend.tr("ようこそ"), eyebrow: "WELCOME",
+              subtitle: backend.tr("ZIGNOS へようこそ。インストールを始めましょう。") },
+            { key: "locale", title: backend.tr("地域・キー"), eyebrow: "LOCALE",
+              subtitle: backend.tr("場所とキーボードを選びます。") },
+            { key: "disk", title: backend.tr("ディスク"), eyebrow: "DISK",
+              subtitle: backend.tr("ZIGNOS を入れるディスクを選びます。") },
+            { key: "user", title: backend.tr("ユーザー"), eyebrow: "USER",
+              subtitle: backend.tr("アカウントを作成します。") },
+            { key: "summary", title: backend.tr("確認"), eyebrow: "SUMMARY",
+              subtitle: backend.tr("内容を確認してください。") },
+            { key: "install", title: backend.tr("インストール"), eyebrow: "INSTALL",
+              subtitle: backend.tr("システムを構築しています…") },
+            { key: "complete", title: backend.tr("完了"), eyebrow: "COMPLETE",
+              subtitle: backend.tr("おつかれさまでした。") }
         ]
         readonly property var onlineSteps: [
-            { key: "welcome", title: "ようこそ", eyebrow: "WELCOME",
-              subtitle: "ZIGNOS へようこそ。インストールを始めましょう。" },
-            { key: "locale", title: "地域・キー", eyebrow: "LOCALE",
-              subtitle: "場所とキーボードを選びます。" },
-            { key: "disk", title: "ディスク", eyebrow: "DISK",
-              subtitle: "ZIGNOS を入れるディスクを選びます。" },
-            { key: "user", title: "ユーザー", eyebrow: "USER",
-              subtitle: "アカウントを作成します。" },
-            { key: "software", title: "ソフトウェア", eyebrow: "SOFTWARE",
-              subtitle: "追加するソフトウェアと GPU を選びます。" },
-            { key: "summary", title: "確認", eyebrow: "SUMMARY",
-              subtitle: "内容を確認してください。" },
-            { key: "install", title: "インストール", eyebrow: "INSTALL",
-              subtitle: "システムを構築しています…" },
-            { key: "complete", title: "完了", eyebrow: "COMPLETE",
-              subtitle: "おつかれさまでした。" }
+            { key: "welcome", title: backend.tr("ようこそ"), eyebrow: "WELCOME",
+              subtitle: backend.tr("ZIGNOS へようこそ。インストールを始めましょう。") },
+            { key: "locale", title: backend.tr("地域・キー"), eyebrow: "LOCALE",
+              subtitle: backend.tr("場所とキーボードを選びます。") },
+            { key: "disk", title: backend.tr("ディスク"), eyebrow: "DISK",
+              subtitle: backend.tr("ZIGNOS を入れるディスクを選びます。") },
+            { key: "user", title: backend.tr("ユーザー"), eyebrow: "USER",
+              subtitle: backend.tr("アカウントを作成します。") },
+            { key: "software", title: backend.tr("ソフトウェア"), eyebrow: "SOFTWARE",
+              subtitle: backend.tr("追加するソフトウェアと GPU を選びます。") },
+            { key: "summary", title: backend.tr("確認"), eyebrow: "SUMMARY",
+              subtitle: backend.tr("内容を確認してください。") },
+            { key: "install", title: backend.tr("インストール"), eyebrow: "INSTALL",
+              subtitle: backend.tr("システムを構築しています…") },
+            { key: "complete", title: backend.tr("完了"), eyebrow: "COMPLETE",
+              subtitle: backend.tr("おつかれさまでした。") }
         ]
 
         property string mode: backend.initialMode
@@ -67,11 +67,11 @@ ApplicationWindow {
         property int step: Math.min(Math.max(0, backend.initialStep), steps.length - 1)
         property bool installStarted: false
 
-        property string timezone: "Asia/Tokyo"
+        property string timezone: backend.uiLanguage === "en" ? "UTC" : "Asia/Tokyo"
         property bool customTimezone: false
         property string customTimezoneText: ""
         property string locale: backend.defaultLocale
-        property string keymap: "jp106"
+        property string keymap: backend.uiLanguage === "en" ? "us" : "jp106"
         property bool customKeymap: false
         property string customKeymapText: ""
 
@@ -94,7 +94,7 @@ ApplicationWindow {
         property bool flatpak: false
         property bool ssh: false
         property bool network: true
-        property bool japanese: true
+        property bool japanese: backend.uiLanguage !== "en"
         property string videoCards: backend.detectedVideoCards
 
         property bool wipeConfirmed: false
@@ -187,14 +187,14 @@ ApplicationWindow {
         function nextLabel() {
             switch (stepKey()) {
             case "summary":
-                return "インストール開始";
+                return backend.tr("インストール開始");
             case "install":
-                return backend.failed ? "終了"
-                     : backend.done ? "完了へ" : "インストール中…";
+                return backend.failed ? backend.tr("終了")
+                     : backend.done ? backend.tr("完了へ") : backend.tr("インストール中…");
             case "complete":
-                return rebootAfter ? "再起動" : "終了";
+                return rebootAfter ? backend.tr("再起動") : backend.tr("終了");
             }
-            return "次へ";
+            return backend.tr("次へ");
         }
 
         function go(n) {
@@ -247,24 +247,24 @@ ApplicationWindow {
 
         function contentText() {
             if (mode === "offline")
-                return "testing + KDE Plasma 6（Live 環境をコピー）";
+                return backend.tr("testing + KDE Plasma 6（Live 環境をコピー）");
             var parts = ["stable " + backend.stage3Release]
             if (plasma)
                 parts.push("KDE Plasma 6")
             if (kdeApps)
-                parts.push("KDE アプリ")
+                parts.push(backend.tr("KDE アプリ"))
             if (tessa)
                 parts.push("Tessa")
             if (flatpak)
                 parts.push("Flatpak")
             if (japanese)
-                parts.push("日本語入力")
+                parts.push(backend.tr("日本語入力"))
             if (ssh)
                 parts.push("SSH")
             if (network)
                 parts.push("NetworkManager + WiFi")
             if (parts.length === 1)
-                parts.push("最小 CLI")
+                parts.push(backend.tr("最小 CLI"))
             return parts.join(" / ")
         }
 
@@ -295,6 +295,8 @@ ApplicationWindow {
         }
 
         onModeChanged: {
+            if (typeof steps === "undefined")
+                return;
             if (step >= steps.length)
                 step = steps.length - 1;
             if (mode === "offline" && stepKey() === "software")
@@ -302,6 +304,8 @@ ApplicationWindow {
         }
 
         onStepChanged: {
+            if (typeof steps === "undefined")
+                return;
             if (stepKey() === "software" && videoCards.length === 0)
                 videoCards = backend.detectedVideoCards;
         }
@@ -541,13 +545,13 @@ ApplicationWindow {
                     spacing: 10
 
                     ZButton {
-                        text: "キャンセル"
+                        text: backend.tr("キャンセル")
                         visible: app.stepKey() !== "install"
                                  && app.stepKey() !== "complete"
                         onClicked: modal.opened = true
                     }
                     ZButton {
-                        text: "戻る"
+                        text: backend.tr("戻る")
                         visible: app.step > 0
                                  && app.stepKey() !== "install"
                                  && app.stepKey() !== "complete"

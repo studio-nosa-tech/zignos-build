@@ -10,21 +10,21 @@ Item {
         spacing: 0
 
         SummaryRow {
-            label: "インストール方法"
+            label: backend.tr("インストール方法")
             value: root.app.mode === "online"
-                   ? "オンライン（stable stage3 + ソースビルド）"
-                   : "オフライン（Live 環境をコピー）"
+                   ? backend.tr("オンライン（stable stage3 + ソースビルド）")
+                   : backend.tr("オフライン（Live 環境をコピー）")
         }
         SummaryRow {
-            label: "インストール先"
-            value: root.app.disk + " · ディスク全体を消去"
+            label: backend.tr("インストール先")
+            value: root.app.disk + backend.tr(" · ディスク全体を消去")
         }
         SummaryRow {
-            label: "ファームウェア"
+            label: backend.tr("ファームウェア")
             value: root.app.uefi ? "UEFI (GPT + ESP)" : "BIOS / legacy (MBR)"
         }
         SummaryRow {
-            label: "インストール内容"
+            label: backend.tr("インストール内容")
             value: root.app.contentText()
         }
         SummaryRow {
@@ -40,15 +40,15 @@ Item {
             value: root.app.videoCards
         }
         SummaryRow {
-            label: "ホスト名"
+            label: backend.tr("ホスト名")
             value: root.app.hostname
         }
         SummaryRow {
-            label: "ユーザー"
+            label: backend.tr("ユーザー")
             value: root.app.username
         }
         SummaryRow {
-            label: "地域"
+            label: backend.tr("地域")
             value: root.app.effectiveTimezone + " / " + root.app.locale
                    + " / " + root.app.effectiveKeymap
         }
@@ -68,13 +68,13 @@ Item {
                 ZCheck {
                     width: parent.width
                     checked: root.app.wipeConfirmed
-                    text: root.app.disk + " の内容がすべて消去されることを理解しました。この操作は取り消せません。"
+                    text: root.app.disk + backend.tr(" の内容がすべて消去されることを理解しました。この操作は取り消せません。")
                     onToggled: root.app.wipeConfirmed = !root.app.wipeConfirmed
                 }
 
                 Text {
                     width: parent.width
-                    text: root.app.wipeConfirmed ? "" : "チェックするとインストールを開始できます。"
+                    text: root.app.wipeConfirmed ? "" : backend.tr("チェックするとインストールを開始できます。")
                     color: Theme.mut
                     font.family: Theme.sans
                     font.pixelSize: 10

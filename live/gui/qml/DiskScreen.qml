@@ -11,7 +11,7 @@ Item {
         spacing: 0
 
         Text {
-            text: "インストール先"
+            text: backend.tr("インストール先")
             color: Theme.mut
             font.family: Theme.sans
             font.pixelSize: 12
@@ -42,7 +42,7 @@ Item {
         Text {
             visible: backend.disks.length === 0
             width: parent.width
-            text: "インストールできるディスクが見つかりません。"
+            text: backend.tr("インストールできるディスクが見つかりません。")
             color: Theme.warn
             font.family: Theme.sans
             font.pixelSize: 12
@@ -52,7 +52,7 @@ Item {
         Text {
             topPadding: 16
             bottomPadding: 8
-            text: "ファームウェア"
+            text: backend.tr("ファームウェア")
             color: Theme.mut
             font.family: Theme.sans
             font.pixelSize: 12
@@ -67,7 +67,7 @@ Item {
                 width: (parent.width - 10) / 2
                 height: 62
                 title: "UEFI"
-                subtitle: "GPT + EFI システムパーティション"
+                subtitle: backend.tr("GPT + EFI システムパーティション")
                 selected: root.app.uefi
                 locked: !backend.grubUefi
                 onClicked: root.app.uefi = true
@@ -86,7 +86,7 @@ Item {
         Text {
             topPadding: 18
             bottomPadding: 8
-            text: "パーティション"
+            text: backend.tr("パーティション")
             color: Theme.mut
             font.family: Theme.sans
             font.pixelSize: 12
@@ -125,7 +125,7 @@ Item {
                     anchors.verticalCenter: parent.verticalCenter
                     anchors.left: parent.left
                     anchors.leftMargin: 8
-                    text: "/ (ext4) 残り"
+                    text: backend.tr("/ (ext4) 残り")
                     color: "#ffffff"
                     font.family: Theme.brand
                     font.pixelSize: 10
@@ -136,7 +136,7 @@ Item {
         Text {
             width: parent.width
             topPadding: 12
-            text: "ディスク全体を消去して自動レイアウトします。ファイルシステムは ext4 固定です。"
+            text: backend.tr("ディスク全体を消去して自動レイアウトします。ファイルシステムは ext4 固定です。")
             color: Theme.mut
             font.family: Theme.sans
             font.pixelSize: 10
@@ -146,7 +146,7 @@ Item {
         Text {
             width: parent.width
             topPadding: 12
-            text: "選択したディスクの内容はすべて消去されます。この操作は取り消せません。"
+            text: backend.tr("選択したディスクの内容はすべて消去されます。この操作は取り消せません。")
             color: Theme.warn
             font.family: Theme.sans
             font.pixelSize: 11

@@ -255,6 +255,25 @@ FSTAB
 	log "writing stage3 metadata"
 	local npkg
 	npkg=$(chroot "$WORK" /usr/bin/zpkg list | wc -l)
+	cat > "$WORK/etc/os-release" <<EOF
+NAME="ZIGNOS"
+PRETTY_NAME="ZIGNOS $RELEASE"
+ID=zignos
+VERSION_ID="$RELEASE"
+VERSION="$RELEASE"
+VERSION_CODENAME=stable
+ANSI_COLOR="38;2;124;92;255"
+HOME_URL="https://zignos.studio-nosa.live/"
+BUG_REPORT_URL="https://github.com/studio-nosa-tech/zignos/issues"
+LOGO=zignos
+EOF
+	cat > "$WORK/etc/zignos-release" <<EOF
+NAME="ZIGNOS"
+PRETTY_NAME="ZIGNOS $RELEASE"
+ID=zignos
+VERSION_ID="$RELEASE"
+VERSION_CODENAME=stable
+EOF
 	cat > "$WORK/etc/zignos-stage3" <<EOF
 ZIGNOS stage3 (x86_64)
 built: $(date -u +%Y-%m-%d)
