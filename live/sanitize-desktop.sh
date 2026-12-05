@@ -274,7 +274,7 @@ rm -f "$ROOT/usr/bin/discord" "$ROOT/usr/share/applications/discord.desktop"
 rm -f "$ROOT/usr/bin/go"
 # The hybrid ISO needs a squashfs below the 4 GiB ISO9660 file limit.
 # Drop the optional browser and translations other than Japanese/English.
-rm -rf "$ROOT/opt/firefox"
+rm -rf "$ROOT/opt/firefox" "$ROOT/opt/discord"
 rm -f "$ROOT/usr/share/applications/firefox.desktop"
 find "$ROOT/usr/share/locale" -mindepth 1 -maxdepth 1 -type d 	! -name 'ja*' ! -name 'en*' -exec rm -rf {} + 2>/dev/null || true
 rm -rf "$ROOT/etc/NetworkManager/system-connections"

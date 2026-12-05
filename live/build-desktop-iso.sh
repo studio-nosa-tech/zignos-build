@@ -105,7 +105,7 @@ cp -a "$ROOT/usr/lib/grub/i386-pc/." "$OUT/boot/grub/i386-pc/"
 log "building the EFI boot image"
 cp "$VMLINUZ" "$OUT/boot/vmlinuz"
 grub-mkstandalone -O x86_64-efi -o "$OUT/EFI/BOOT/BOOTX64.EFI" \
-	--modules="iso9660 search search_fs_file linux echo normal part_gpt part_msdos font gfxterm" \
+	--modules="iso9660 search search_fs_file linux echo normal part_gpt part_msdos font gfxterm serial" \
 	--locales="" --themes="" "boot/grub/grub.cfg=$BUILD/grub.cfg"
 dd if=/dev/zero of="$OUT/efi.img" bs=1M count=16 status=none
 mkfs.vfat -F 16 "$OUT/efi.img" >/dev/null

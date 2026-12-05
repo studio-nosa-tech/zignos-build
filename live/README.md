@@ -88,7 +88,7 @@ sanitize は任意の Firefox と日本語/英語以外の翻訳を削除し、r
 | 変数 | 既定 | 内容 |
 |---|---|---|
 | `SOURCE_USER` | `zignos` | Live root から削除するホストのユーザー名。ビルドホストのアカウントを指定する |
-| `LIVE_RELEASE` | `2026.11.29` | Live の `/etc/os-release` に書くリリース名 |
+| `LIVE_RELEASE` | `2026.12.06` | Live の `/etc/os-release` に書くリリース名 |
 | `ONLINE_RELEASE_JSON` | 空 | オンライン導入で使う stage3 release manifest。省略時は 2026.11.29 の組み込み値 |
 | `WITH_WIFI` | `1` | `0` で WiFi ファームウェア/ツールのチェックを省略した wired-only ISO |
 | `FIRMWARE_ROOT` | `/var/tmp/linux-firmware-root` | `linux-firmware` の destroot。`build-desktop-iso.sh` が `firmware.squashfs` を作る |
@@ -103,6 +103,19 @@ sudo SOURCE_USER=youruser \
   LIVE_SANITIZE_PATTERNS="youruser yourhost 10.0.0. your-secret" \
   ./stage-desktop.sh
 ```
+
+## 日本語 / English
+
+GRUB の最初のメニューで `日本語` と `English` を選べる。選択は kernel
+command line の `zignos.lang=ja|en` で initramfs に渡り、`/init` が
+`/etc/locale.conf`、`/etc/environment`、`/etc/vconsole.conf`、
+`/etc/zignos-live-lang` に反映する。GUI / TUI インストーラは
+`/run/zignos/lang` または `/etc/zignos-live-lang` を読み、英語選択時は
+UI・既定の locale/timezone/keymap を英語向けにする。
+
+- GRUB の日本語表示には IPAex Gothic から生成した
+  `/boot/grub/zignos-jp.pf2` を使う(`build-desktop-iso.sh` が生成)
+- GUI の英語文字列は `gui/i18n/en.json`。TUI は元から英語 UI
 
 ## ハイブリッド ISO(USB 起動)
 
