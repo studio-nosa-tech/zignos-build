@@ -33,6 +33,8 @@ die() { echo "build-desktop-iso: $*" >&2; exit 1; }
 
 rm -rf "$OUT"
 mkdir -p "$OUT"/{boot,live,EFI/BOOT}
+# grub-mkfont writes into boot/grub before the BIOS module tree is staged.
+mkdir -p "$OUT/boot/grub"
 
 log "building the Japanese GRUB font"
 if [ -f "$GRUB_FONT_SOURCE" ] && command -v grub-mkfont >/dev/null 2>&1; then
