@@ -17,6 +17,10 @@ mount -t sysfs sysfs /sys 2>/dev/null || true
 mount -t devtmpfs devtmpfs /dev 2>/dev/null || mount -t tmpfs tmpfs /dev
 mdev -s 2>/dev/null || true
 
+# Read the kernel command line now: /proc is moved into the new root below,
+# which leaves the initramfs /proc empty.
+CMDLINE=$(cat /proc/cmdline 2>/dev/null)
+
 echo "ZIGNOS Live: loading squashfs/overlay modules"
 modprobe squashfs 2>/dev/null ||
 	insmod "/lib/modules/$KVER/kernel/fs/squashfs/squashfs.ko" 2>/dev/null || true
@@ -95,7 +99,7 @@ mount -o move /dev /newroot/dev
 # Language chosen from the GRUB menu (zignos.lang=ja|en). Set both the
 # system locale and a small runtime file the GUI/TUI installers read.
 lang=ja
-for arg in $(cat /proc/cmdline 2>/dev/null); do
+for arg in $CMDLINE; do
 	case "$arg" in
 		zignos.lang=en) lang=en ;;
 		zignos.lang=ja) lang=ja ;;
@@ -116,7 +120,14 @@ mkdir -p /newroot/run/zignos
 printf '%s\n' "$lang" > /newroot/run/zignos/lang
 printf '%s\n' "$lang" > /newroot/etc/zignos-live-lang
 printf 'LANG=%s\n' "$locale" > /newroot/etc/locale.conf
-printf 'LANG=%s\n' "$locale" > /newroot/etc/environment
+# /etc/environment also carries the fcitx5 IM variables; replace only the
+# LANG line instead of dropping the rest of the file.
+envfile=/newroot/etc/environment
+if [ -f "$envfile" ] && grep -q '^LANG=' "$envfile"; then
+	sed -i "s|^LANG=.*|LANG=$locale|" "$envfile"
+else
+	printf 'LANG=%s\n' "$locale" >> "$envfile"
+fi
 printf 'KEYMAP=%s\n' "$keymap" > /newroot/etc/vconsole.conf
 echo "ZIGNOS Live: language $lang ($locale)"
 
