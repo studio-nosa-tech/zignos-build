@@ -89,7 +89,7 @@ VERSION_ID="2026.12.06"
 VERSION="2026.12.06 (live)"
 VERSION_CODENAME=stable
 ANSI_COLOR="38;2;124;92;255"
-HOME_URL="https://studio-nosa-tech.github.io/"
+HOME_URL="https://zignos.studio-nosa.live/"
 BUG_REPORT_URL="https://github.com/studio-nosa-tech/zignos/issues"
 LOGO=zignos
 VARIANT_ID=live
@@ -110,7 +110,7 @@ squashfs image with a writable tmpfs overlay; changes are lost on reboot.
   doas             root commands without a password (wheel)
   zpkg             package manager
 
-Documentation: https://studio-nosa-tech.github.io/docs/
+Documentation: https://zignos.studio-nosa.live/docs/
 EOF
 cat > "$ROOT/etc/conf.d/hostname" <<'EOF'
 hostname="zignos-live"

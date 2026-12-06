@@ -28,7 +28,7 @@ image with a writable tmpfs overlay; changes are lost on reboot.
   zpkg          package manager
   root shell    available on ttyS0 (serial) and tty1 (VGA)
 
-Documentation: https://studio-nosa-tech.github.io/docs/
+Documentation: https://zignos.studio-nosa.live/docs/
 EOF
 sed -i 's/^PRETTY_NAME=.*/PRETTY_NAME="ZIGNOS 2026.11.24-alpha Live"/' "$ROOT/etc/os-release"
 grep -q '^VARIANT_ID=' "$ROOT/etc/os-release" || echo 'VARIANT_ID=live' >> "$ROOT/etc/os-release"

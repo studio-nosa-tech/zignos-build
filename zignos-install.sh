@@ -727,7 +727,7 @@ VERSION_ID="$ver"
 VERSION="$pretty"
 VERSION_CODENAME=$channel
 ANSI_COLOR="38;2;124;92;255"
-HOME_URL="https://studio-nosa-tech.github.io/"
+HOME_URL="https://zignos.studio-nosa.live/"
 BUG_REPORT_URL="https://github.com/studio-nosa-tech/zignos/issues"
 LOGO=zignos
 EOF
@@ -745,7 +745,7 @@ Welcome to $pretty
   doas        root commands (wheel)
   rc-service  OpenRC services
 
-Documentation: https://studio-nosa-tech.github.io/docs/
+Documentation: https://zignos.studio-nosa.live/docs/
 EOF
 		# NetworkManager owns resolv.conf on the installed system.
 		printf '# Managed by NetworkManager\n' > "$mnt/etc/resolv.conf"
