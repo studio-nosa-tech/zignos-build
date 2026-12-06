@@ -283,9 +283,14 @@ chmod 700 "$ROOT/etc/NetworkManager/system-connections"
 
 log "checking for personal data"
 found=0
+# Upstream example values are not build-host data: openssl.cnf documents a
+# proxy URL and OpenRC's conf.d/network shows interface examples, both in
+# comments. Skip those two files so a coarse pattern like "192.168.1." does
+# not block every build.
+skip_re="$ROOT/etc/ssl/openssl\\.cnf(\\.dist)?\$|$ROOT/etc/conf\\.d/network\$"
 for pat in ${LIVE_SANITIZE_PATTERNS:-}; do
 	hits=$(grep -RIl "$pat" "$ROOT/etc" "$ROOT/var/lib/zpkg" \
-		"$ROOT/usr/share/zignos" 2>/dev/null | head -5)
+		"$ROOT/usr/share/zignos" 2>/dev/null | grep -Ev "$skip_re" | head -5)
 	if [ -n "$hits" ]; then
 		echo "sanitize-desktop: found '$pat' in:" >&2
 		echo "$hits" >&2
